@@ -211,7 +211,7 @@ C:\Users\natha\scripts\n8clips
 N8 Clips writes marker entries to:
 
 ```text
-C:\Users\natha\Videos\streaming\_Incoming\markers_current.csv
+C:\Users\natha\Videos\Battlefield 6 Recordings\streaming\_Incoming\markers_current.csv
 ```
 
 N8 Hotkeys no longer registers `Ctrl+Alt+M` or `Ctrl+Alt+,`.
