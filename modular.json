@@ -3,7 +3,7 @@
   "id": "n8hotkeys",
   "name": "N8 Hotkeys",
   "group": "Hotkeys",
-  "description": "Global hotkey worker for marker capture, app focus, audio toggles, and BF6-aware blocking.",
+  "description": "Global hotkey worker for app focus, audio toggles, and BF6-aware blocking.",
   "entry": "n8hotkeys.ps1",
   "launchArgs": ["-NoTray"],
   "settings": "config/settings.json",

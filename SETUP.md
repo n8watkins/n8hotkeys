@@ -27,13 +27,12 @@ Use worker-only mode when another local tray/control-plane process is managing H
 - Tray icon: `C:\Users\natha\scripts\n8hotkeys\config\n8hotkeys.ico`
 - Custom menu icons: `C:\Users\natha\scripts\n8hotkeys\config\icons\menu`
 - Raw icon assets: `C:\Users\natha\scripts\n8hotkeys\config\icons\raw`
-- Audio folder: `C:\Users\natha\scripts\n8hotkeys\config\audio`
 - Launcher: `C:\Users\natha\scripts\n8hotkeys\start-n8hotkeys.bat`
 
 `start-n8hotkeys.bat` now starts the no-tray hotkeys worker only.
 `modular.json` is the Hotkeys module contract for an external tray/control-plane. It points to this script, its worker launch args, settings file, log file, and process monitor hints.
 
-Hotkeys behavior settings live in `config\settings.json`. Tray UI settings and local autostart policy belong to the tray/control-plane project, not this Hotkeys project.
+Hotkeys reloads `config\settings.json` for compatibility. Tray UI settings and local autostart policy belong to the tray/control-plane project, not this Hotkeys project.
 
 ## Recording Markers
 

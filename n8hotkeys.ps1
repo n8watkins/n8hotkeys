@@ -26,8 +26,6 @@
 #   Hotkeys folder:      C:\Users\natha\scripts\n8hotkeys
 #   Config folder:       C:\Users\natha\scripts\n8hotkeys\config
 #   Icons folder:        C:\Users\natha\scripts\n8hotkeys\config\icons
-#   Audio folder:        C:\Users\natha\scripts\n8hotkeys\config\audio
-#   Streaming folder:    C:\Users\natha\Videos\streaming\_Incoming
 #   OBS executable:      C:\Program Files\obs-studio\bin\64bit\obs64.exe
 #
 # SETTINGS LOCATION
@@ -154,12 +152,9 @@ $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $M
 $N8HotkeysVersion = "1.5.4"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
-$AudioRoot   = Join-Path $ConfigRoot "audio"
 $IconRoot    = Join-Path $ConfigRoot "icons"
 $RawIconRoot = Join-Path $IconRoot "raw"
 $MenuIconRoot = Join-Path $IconRoot "menu"
-$IncomingPath = "C:\Users\natha\Videos\streaming\_Incoming"
-$MarkerFile   = Join-Path $IncomingPath "markers_current.csv"
 $LogDir       = Join-Path $ScriptRoot "logs"
 $LogFile      = Join-Path $LogDir "n8hotkeys.log"
 $LogMaxBytes  = 1048576
@@ -170,7 +165,6 @@ $MenuFileIcon = Join-Path $MenuIconRoot "file_menu.png"
 $MenuFolderIcon = Join-Path $MenuIconRoot "folder_menu.png"
 $MenuReadmeIcon = Join-Path $MenuIconRoot "reading_menu.png"
 $MenuSettingsIcon = Join-Path $MenuIconRoot "settings_menu.png"
-$MenuSpeakerIcon = Join-Path $MenuIconRoot "speaker_menu.png"
 $MenuCheckIcon = Join-Path $MenuIconRoot "check_menu.png"
 $MenuStatusIcon = Join-Path $MenuIconRoot "status_menu.png"
 $MenuUiReloadIcon = Join-Path $MenuIconRoot "ui_reload_menu.png"
@@ -179,11 +173,9 @@ $MenuRestartIcon = Join-Path $MenuIconRoot "restart_menu.png"
 $MenuPowerIcon = Join-Path $MenuIconRoot "power_menu.png"
 $ReadmeFile   = Join-Path $ScriptRoot "README.md"
 $SettingsFile = Join-Path $ConfigRoot "settings.json"
-$WindowsNotifyGenericSoundKey = "HKCU:\AppEvents\Schemes\Apps\.Default\Notification.Default\.Current"
 
 if (!(Test-Path $ConfigRoot)) { New-Item -ItemType Directory -Force -Path $ConfigRoot | Out-Null }
 if (!(Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
-if (!(Test-Path $AudioRoot)) { New-Item -ItemType Directory -Force -Path $AudioRoot | Out-Null }
 if (!(Test-Path $IconRoot)) { New-Item -ItemType Directory -Force -Path $IconRoot | Out-Null }
 if (!(Test-Path $RawIconRoot)) { New-Item -ItemType Directory -Force -Path $RawIconRoot | Out-Null }
 if (!(Test-Path $MenuIconRoot)) { New-Item -ItemType Directory -Force -Path $MenuIconRoot | Out-Null }
@@ -224,29 +216,7 @@ function Write-Log {
 
 Write-Log "Hotkeys started"
 
-$DefaultSettings = [ordered]@{
-    markerSoundVolumePercent = 15
-    audio = [ordered]@{
-        folder = "audio"
-        normalMarkerFiles = @("normal_marker.wav", "normal_marker.mp3")
-        bigMarkerFiles = @("big_marker.wav", "big_marker.mp3")
-        sharedMarkerFiles = @("marker.wav", "marker.mp3")
-    }
-    markers = [ordered]@{
-        incomingFolder = "C:\Users\natha\Videos\streaming\_Incoming"
-        fileName = "markers_current.csv"
-        normal = [ordered]@{
-            label = "normal"
-            preRollSeconds = 120
-            postRollSeconds = 30
-        }
-        big = [ordered]@{
-            label = "big"
-            preRollSeconds = 600
-            postRollSeconds = 60
-        }
-    }
-}
+$DefaultSettings = [ordered]@{}
 
 function ConvertTo-Hashtable {
     param($InputObject)
@@ -351,13 +321,6 @@ function Resolve-N8Path {
     return Join-Path $ScriptRoot $Path
 }
 
-function Resolve-N8ConfigPath {
-    param([string]$Path)
-
-    if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
-    return Join-Path $ConfigRoot $Path
-}
-
 function Save-DefaultSettings {
     if (!(Test-Path $SettingsFile)) {
         $DefaultSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $SettingsFile -Encoding UTF8
@@ -377,33 +340,6 @@ function Load-N8Settings {
         $script:N8ShowImages = $DefaultUiSettings.showImages
         $script:N8UseCustomPaint = $DefaultUiSettings.useCustomPaint
 
-        $script:AudioRoot = Resolve-N8ConfigPath (Get-SettingValue $settings @("audio", "folder") $DefaultSettings.audio.folder)
-        $script:IncomingPath = Get-SettingValue $settings @("markers", "incomingFolder") $DefaultSettings.markers.incomingFolder
-        $script:MarkerFile = Join-Path $script:IncomingPath (Get-SettingValue $settings @("markers", "fileName") $DefaultSettings.markers.fileName)
-
-        $script:MarkerSoundFiles = @(
-            Get-SettingValue $settings @("audio", "sharedMarkerFiles") $DefaultSettings.audio.sharedMarkerFiles |
-                ForEach-Object { Join-Path $script:AudioRoot $_ }
-        )
-        $script:NormalMarkerSoundFiles = @(
-            Get-SettingValue $settings @("audio", "normalMarkerFiles") $DefaultSettings.audio.normalMarkerFiles |
-                ForEach-Object { Join-Path $script:AudioRoot $_ }
-        )
-        $script:BigMarkerSoundFiles = @(
-            Get-SettingValue $settings @("audio", "bigMarkerFiles") $DefaultSettings.audio.bigMarkerFiles |
-                ForEach-Object { Join-Path $script:AudioRoot $_ }
-        )
-
-        $script:MarkerSoundVolumePercent = Get-SettingInt $settings @("markerSoundVolumePercent") $DefaultSettings.markerSoundVolumePercent 0 100 "markerSoundVolumePercent"
-
-        $script:NormalMarkerLabel = [string](Get-SettingValue $settings @("markers", "normal", "label") $DefaultSettings.markers.normal.label)
-        $script:NormalMarkerPreRoll = [int](Get-SettingValue $settings @("markers", "normal", "preRollSeconds") $DefaultSettings.markers.normal.preRollSeconds)
-        $script:NormalMarkerPostRoll = [int](Get-SettingValue $settings @("markers", "normal", "postRollSeconds") $DefaultSettings.markers.normal.postRollSeconds)
-        $script:BigMarkerLabel = [string](Get-SettingValue $settings @("markers", "big", "label") $DefaultSettings.markers.big.label)
-        $script:BigMarkerPreRoll = [int](Get-SettingValue $settings @("markers", "big", "preRollSeconds") $DefaultSettings.markers.big.preRollSeconds)
-        $script:BigMarkerPostRoll = [int](Get-SettingValue $settings @("markers", "big", "postRollSeconds") $DefaultSettings.markers.big.postRollSeconds)
-
-        if (!(Test-Path $script:AudioRoot)) { New-Item -ItemType Directory -Force -Path $script:AudioRoot | Out-Null }
         $script:lastSettingsReload = Get-Date
         $script:lastSettingsLoadOk = $true
         if ($script:settingsValidationMessages.Count -gt 0) {
@@ -414,7 +350,7 @@ function Load-N8Settings {
         } else {
             $script:lastSettingsLoadMessage = "OK"
         }
-        Write-Log "Settings loaded: volume=$script:MarkerSoundVolumePercent audio=$script:AudioRoot markers=$script:MarkerFile"
+        Write-Log "Settings loaded"
     } catch {
         $script:lastSettingsLoadOk = $false
         $script:lastSettingsLoadMessage = $_.Exception.Message
@@ -571,7 +507,6 @@ $script:audioInputIndex  = 0
 $script:windowCycles = @{}
 $script:terminalCycleDirection = "show"
 $script:terminalCycleIndex = 0
-$script:markerMediaPlayers = @()
 $script:lastSettingsReload = if ($script:lastSettingsReload) { $script:lastSettingsReload } else { [datetime]::MinValue }
 $script:lastSettingsLoadOk = if ($null -ne $script:lastSettingsLoadOk) { $script:lastSettingsLoadOk } else { $false }
 $script:lastSettingsLoadMessage = if ($script:lastSettingsLoadMessage) { $script:lastSettingsLoadMessage } else { "Not loaded yet" }
@@ -579,8 +514,6 @@ $script:lastSettingsWriteTime = if (Test-Path $SettingsFile) { (Get-Item -Litera
 $script:customTrayMenu = $null
 $script:customTrayStatusDot = $null
 $script:customTrayStatusLabel = $null
-
-Write-Log "Marker sound volume configured: $MarkerSoundVolumePercent%"
 
 # ---- INITIALIZE AUDIO STATE FROM CURRENT DEFAULT DEVICES ----
 # This ensures the first button press always switches to the OTHER device.
@@ -814,8 +747,8 @@ Text size: $script:N8MenuTextSize
 Show images: $script:N8ShowImages
 Custom paint: $script:N8UseCustomPaint
 
-Current settings:
-Audio folder: $script:AudioRoot
+Recording markers:
+Owned by N8 Clips
 "@
 
     $body = New-Object System.Windows.Forms.Label
@@ -855,11 +788,6 @@ Audio folder: $script:AudioRoot
     })
 
     $statusForm.ShowDialog() | Out-Null
-}
-
-function Test-MarkerSound {
-    Write-Log "Marker sound test requested"
-    Play-MarkerConfirmation "normal"
 }
 
 function Show-N8SettingsPanel {
@@ -962,15 +890,13 @@ function Show-N8SettingsPanel {
     New-N8MenuRow -MenuForm $settingsForm -Text "Open Config Folder" -Top 124 -Action { Open-N8Path $ConfigRoot } -IconPath $MenuFolderIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
     New-N8MenuRow -MenuForm $settingsForm -Text "Open README" -Top 158 -Action { Open-N8Readme } -IconPath $MenuReadmeIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
     New-N8MenuRow -MenuForm $settingsForm -Text "Open Hotkey Log" -Top 192 -Action { Open-N8File $LogFile } -IconPath $MenuFileIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-    New-N8MenuRow -MenuForm $settingsForm -Text "Open Audio Folder" -Top 226 -Action { Open-N8Path $script:AudioRoot } -IconPath $MenuFolderIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
 
-    Add-N8Separator -MenuForm $settingsForm -Top 270 -WidthOverride ($settingsForm.Width - 36) -LeftOverride 18
+    Add-N8Separator -MenuForm $settingsForm -Top 236 -WidthOverride ($settingsForm.Width - 36) -LeftOverride 18
 
-    New-N8MenuRow -MenuForm $settingsForm -Text "Test Marker Sound" -Top 284 -Action { Test-MarkerSound } -IconPath $MenuSpeakerIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-    New-N8MenuRow -MenuForm $settingsForm -Text "Reset UI Defaults" -Top 318 -Action { Reset-N8UiDefaults } -IconPath $MenuUiReloadIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
+    New-N8MenuRow -MenuForm $settingsForm -Text "Reset UI Defaults" -Top 250 -Action { Reset-N8UiDefaults } -IconPath $MenuUiReloadIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
 
     $summary = New-Object System.Windows.Forms.Label
-    $summary.Text = "Volume $script:MarkerSoundVolumePercent%  |  Menu $script:N8MenuWidth / $script:N8MenuIconSize / $script:N8MenuTextSize  |  Images $script:N8ShowImages  |  Paint $script:N8UseCustomPaint"
+    $summary.Text = "Menu $script:N8MenuWidth / $script:N8MenuIconSize / $script:N8MenuTextSize  |  Images $script:N8ShowImages  |  Paint $script:N8UseCustomPaint"
     $summary.Left = 22
     $summary.Top = 366
     $summary.Width = $settingsForm.Width - 44
@@ -1449,90 +1375,6 @@ function Get-N8TrayIcon {
     }
 
     return [System.Drawing.SystemIcons]::Application
-}
-
-function Get-WindowsNotifyGenericSound {
-    try {
-        $configured = (Get-ItemProperty -LiteralPath $WindowsNotifyGenericSoundKey -ErrorAction Stop)."(default)"
-        if ($configured -and (Test-Path $configured)) { return $configured }
-    } catch {
-        Write-Log "Failed to read Windows Notify System Generic sound setting: $($_.Exception.Message)" "ERROR"
-    }
-
-    $defaultSound = Join-Path $env:WINDIR "media\Windows Notify System Generic.wav"
-    if (Test-Path $defaultSound) { return $defaultSound }
-
-    return $null
-}
-
-function Resolve-FirstExistingFile {
-    param([string[]]$Paths)
-
-    foreach ($path in $Paths) {
-        if ($path -and (Test-Path $path)) { return $path }
-    }
-
-    return $null
-}
-
-function Get-MarkerSoundVolume {
-    $volume = [double]$MarkerSoundVolumePercent / 100
-    if ($volume -lt 0) { return 0.0 }
-    if ($volume -gt 1) { return 1.0 }
-    return $volume
-}
-
-function Play-N8SoundFile {
-    param([string]$Path)
-
-    $extension = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
-    if ($extension -eq ".wav" -or $extension -eq ".mp3") {
-        $player = New-Object System.Windows.Media.MediaPlayer
-        $player.Open([Uri]$Path)
-        $player.Volume = Get-MarkerSoundVolume
-        $player.Play()
-
-        $script:markerMediaPlayers += $player
-        while ($script:markerMediaPlayers.Count -gt 10) {
-            try { $script:markerMediaPlayers[0].Close() } catch {}
-            $script:markerMediaPlayers = @($script:markerMediaPlayers[1..($script:markerMediaPlayers.Count - 1)])
-        }
-        return
-    }
-
-    throw "Unsupported marker sound file type: $extension"
-}
-
-function Play-MarkerConfirmation {
-    param([string]$Label)
-
-    try {
-        $soundPath = $null
-        if ($Label -eq "normal") {
-            $soundPath = Resolve-FirstExistingFile $NormalMarkerSoundFiles
-        } elseif ($Label -eq "big") {
-            $soundPath = Resolve-FirstExistingFile $BigMarkerSoundFiles
-        }
-
-        if (-not $soundPath) {
-            $soundPath = Resolve-FirstExistingFile $MarkerSoundFiles
-        }
-
-        if (-not $soundPath) {
-            $soundPath = Get-WindowsNotifyGenericSound
-        }
-
-        if ($soundPath) {
-            Play-N8SoundFile $soundPath
-            Write-Log "Marker confirmation sound played: label=$Label sound=$soundPath"
-        } else {
-            [System.Media.SystemSounds]::Beep.Play()
-            Write-Log "Marker confirmation sound final fallback beep: label=$Label"
-        }
-    } catch {
-        Write-Log "Failed to play marker confirmation sound: $($_.Exception.Message)" "ERROR"
-        try { [System.Media.SystemSounds]::Beep.Play() } catch {}
-    }
 }
 
 function Focus-WindowHandle {

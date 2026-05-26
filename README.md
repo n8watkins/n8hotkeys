@@ -123,10 +123,8 @@ The standalone themed Settings panel includes:
 - Open Config Folder
 - Open README
 - Open Hotkey Log
-- Open Audio Folder
-- Test Marker Sound
 - Reset UI Defaults
-- Current config health, marker volume, and UI sizing summary
+- Current config health and UI sizing summary
 
 Custom menu assets live in:
 
@@ -140,7 +138,6 @@ Current wired assets:
 - `folder_menu.png` for the app folder row
 - `reading_menu.png` for the README row
 - `settings_menu.png` for settings
-- `speaker_menu.png` for test marker sound
 - `check_menu.png` for config health
 - `status_menu.png` for status
 - `ui_reload_menu.png` for reset UI defaults
@@ -164,16 +161,12 @@ Editable settings live at:
 C:\Users\natha\scripts\n8hotkeys\config\settings.json
 ```
 
-The running listener watches `config\settings.json`. Saving the file automatically reloads marker/audio settings in memory. It does not restart the app. In standalone mode, you can also use the tray menu and choose `Reload Settings` / `Reload Config`.
+The running listener watches `config\settings.json`. Saving the file automatically reloads settings in memory. It does not restart the app. In standalone mode, you can also use the tray menu and choose `Reload Settings` / `Reload Config`.
 
 Settings currently cover:
-- Marker sound volume
-- Audio folder and marker sound filenames
-- Marker output folder/file
-- Normal/big marker labels and pre/post-roll seconds
+- Standalone UI diagnostics/defaults only
 
 Asset reload behavior:
-- Replacing marker audio files is picked up on the next marker press.
 - Changing `config\settings.json` reloads automatically within about one second.
 - Replacing `config\n8hotkeys.ico` needs `Restart N8 Hotkeys` from the tray menu.
 
@@ -206,7 +199,6 @@ This folder is intended to stand alone as its own repo. Commit scripts, docs, ic
 Do not commit local machine state:
 - `config\settings.json`
 - `logs\`
-- local marker sound files in `config\audio`
 
 ## Recording Markers
 
