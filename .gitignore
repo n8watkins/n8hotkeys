@@ -1,0 +1,10 @@
+config/settings.json
+logs/
+*.log
+*.tmp
+*.bak
+
+# Local marker sounds can be swapped per machine.
+config/audio/*.mp3
+config/audio/*.wav
+!config/audio/README.md
