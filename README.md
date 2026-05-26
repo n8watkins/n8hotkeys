@@ -1,7 +1,7 @@
 ﻿# N8 Hotkeys
 
-Version: 1.5.3
-Last updated: 2026-05-26 00:18:00 -07:00
+Version: 1.5.4
+Last updated: 2026-05-26 12:33:32 -07:00
 
 Global hotkey listener for N8's setup. Runs silently in the background - no AutoHotkey required.
 
@@ -9,6 +9,7 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 
 | Version | Updated | Notes |
 |---|---:|---|
+| 1.5.4 | 2026-05-26 12:33:32 -07:00 | Moved recording marker hotkey ownership to N8 Clips. |
 | 1.5.3 | 2026-05-26 00:18:00 -07:00 | Added Git hygiene for Hotkeys as an independent module repo. |
 | 1.5.2 | 2026-05-25 23:16:00 -07:00 | Clarified Hotkeys as an independent worker module and moved tray-hub architecture details out of the Hotkeys docs. |
 | 1.5.1 | 2026-05-25 19:18:00 -07:00 | Documented external tray ownership and moved hotkeys tray actions into the module panel. |
@@ -61,15 +62,15 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 | Ctrl+Alt+Q | Open ChatGPT | Yes, if BF6 is foreground |
 | Ctrl+Alt+O | Toggle audio output (Realtek speakers / HyperX headset) | Yes, if BF6 is foreground |
 | Ctrl+Alt+P | Toggle mic input (LifeCam / HyperX headset) | Yes, if BF6 is foreground |
-| Ctrl+Alt+M | Drop normal marker | BF6 foreground only |
-| Ctrl+Alt+, | Drop big marker | BF6 foreground only |
+| Ctrl+Alt+M | Drop normal recording marker | Owned by N8 Clips |
+| Ctrl+Alt+, | Drop big recording marker | Owned by N8 Clips |
 
 ## Battlefield Blocking
 
 When `bf6.exe` is the foreground window, app/system hotkeys are blocked.
 If BF6 is minimized, closed, or visible in the background but not focused, app/system hotkeys are allowed.
 
-Markers (M and ,) only work when BF6 is the foreground window.
+Recording marker hotkeys moved to N8 Clips. They only work when BF6 is the foreground window.
 
 ## Terminal Cycle
 
@@ -207,48 +208,21 @@ Do not commit local machine state:
 - `logs\`
 - local marker sound files in `config\audio`
 
-## Markers
+## Recording Markers
 
-Pressing Ctrl+Alt+M or Ctrl+Alt+, writes an entry to:
+Recording marker hotkeys now belong to N8 Clips:
+
+```text
+C:\Users\natha\scripts\n8clips
+```
+
+N8 Clips writes marker entries to:
 
 ```text
 C:\Users\natha\Videos\streaming\_Incoming\markers_current.csv
 ```
 
-After saving a marker, the script plays the first matching sound in this order:
-
-| Marker | First choice | Fallback |
-|---|---|---|
-| Normal (`Ctrl+Alt+M`) | `normal_marker.wav` or `normal_marker.mp3` | `marker.wav` or `marker.mp3`, then Windows Notify System Generic |
-| Big (`Ctrl+Alt+,`) | `big_marker.wav` or `big_marker.mp3` | `marker.wav` or `marker.mp3`, then Windows Notify System Generic |
-
-Sound files live in:
-
-```text
-C:\Users\natha\scripts\n8hotkeys\config\audio
-```
-
-Audio rules:
-- Use `.wav` or `.mp3` files.
-- Exact filenames matter: `normal_marker.wav`, `normal_marker.mp3`, `big_marker.wav`, `big_marker.mp3`, `marker.wav`, or `marker.mp3`.
-- Set marker volume in `config\settings.json` with `markerSoundVolumePercent` from `0` to `100`.
-- Current marker volume: `15`.
-- Keep sounds short so the confirmation does not distract during gameplay.
-- Replace the file anytime; the next marker press uses the current file.
-- If the selected custom sound is missing, the script falls back to Windows Notify System Generic.
-- If Windows Notify System Generic cannot be resolved, the script uses the plain Windows beep as a last resort.
-
-See `C:\Users\natha\scripts\n8hotkeys\config\audio\README.md` for the shortest audio-only version.
-
-The OBS watcher picks this up after your session and converts it into:
-- `markers.csv` - machine-readable with session-relative timecodes
-- `markers.txt` - human-readable clip list
-- `markers_raw.csv` - original wall-clock data
-
-| Marker type | Pre-roll | Post-roll |
-|---|---|---|
-| Normal (M) | 2 min | 30 sec |
-| Big (,) | 10 min | 60 sec |
+N8 Hotkeys no longer registers `Ctrl+Alt+M` or `Ctrl+Alt+,`.
 
 ## Audio Devices
 

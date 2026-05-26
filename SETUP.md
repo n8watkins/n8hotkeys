@@ -1,7 +1,7 @@
 ﻿# N8 Hotkeys Setup
 
-Version: 1.5.3
-Last updated: 2026-05-26 00:18:00 -07:00
+Version: 1.5.4
+Last updated: 2026-05-26 12:33:32 -07:00
 
 ## Run
 
@@ -35,18 +35,15 @@ Use worker-only mode when another local tray/control-plane process is managing H
 
 Hotkeys behavior settings live in `config\settings.json`. Tray UI settings and local autostart policy belong to the tray/control-plane project, not this Hotkeys project.
 
-## Marker Audio
+## Recording Markers
 
-Put `.wav` or `.mp3` files in `C:\Users\natha\scripts\n8hotkeys\config\audio`.
+Recording marker hotkeys now belong to N8 Clips:
 
-- `normal_marker.wav` or `normal_marker.mp3` plays for `Ctrl+Alt+M`
-- `big_marker.wav` or `big_marker.mp3` plays for `Ctrl+Alt+,`
-- `marker.wav` or `marker.mp3` is the shared fallback
+```text
+C:\Users\natha\scripts\n8clips
+```
 
-Set marker volume in `config\settings.json` with `markerSoundVolumePercent` from `0` to `100`.
-Current marker volume is `15`.
-
-If no marker sound exists, Windows Notify System Generic is used.
+N8 Hotkeys no longer registers `Ctrl+Alt+M` or `Ctrl+Alt+,`.
 
 Saving `config\settings.json` reloads settings automatically.
 Replacing `config\n8hotkeys.ico` needs the Hotkeys listener to restart.

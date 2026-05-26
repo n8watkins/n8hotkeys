@@ -1,7 +1,7 @@
 ﻿# ======================================================
 # N8 Hotkeys
-# Version: 1.5.3
-# Last Updated: 2026-05-26 00:18:00 -07:00
+# Version: 1.5.4
+# Last Updated: 2026-05-26 12:33:32 -07:00
 #
 # PURPOSE
 #   Background Windows hotkey utility for stream/game workflow.
@@ -19,8 +19,7 @@
 #   Ctrl+Alt+Q  = Open ChatGPT                             [blocked if BF6 is foreground]
 #   Ctrl+Alt+O  = Toggle audio output device               [blocked if BF6 is foreground]
 #   Ctrl+Alt+P  = Toggle mic input device                  [blocked if BF6 is foreground]
-#   Ctrl+Alt+M  = Drop normal marker                       [BF6 foreground only]
-#   Ctrl+Alt+,  = Drop big marker                          [BF6 foreground only]
+#   Recording marker hotkeys now belong to N8 Clips.
 #
 # IMPORTANT PATHS
 #   Scripts folder:      C:\Users\natha\scripts
@@ -37,17 +36,8 @@
 # LOG LOCATION
 #   C:\Users\natha\scripts\n8hotkeys\logs\n8hotkeys.log
 #
-# MARKER FILE LOCATION
-#   C:\Users\natha\Videos\streaming\_Incoming\markers_current.csv
-#
-# MARKER SOUND LOCATION
-#   C:\Users\natha\scripts\n8hotkeys\config\audio\normal_marker.wav/mp3  (Ctrl+Alt+M)
-#   C:\Users\natha\scripts\n8hotkeys\config\audio\big_marker.wav/mp3     (Ctrl+Alt+,)
-#   C:\Users\natha\scripts\n8hotkeys\config\audio\marker.wav/mp3         (shared fallback)
-#   If no marker sound exists, the script falls back to Windows Notify System Generic.
-#
-# MARKER SOUND VOLUME
-#   Set markerSoundVolumePercent in config\settings.json. Valid range is 0-100.
+# RECORDING MARKERS
+#   Recording marker hotkeys and marker writes now belong to N8 Clips.
 #
 # TRAY ICON LOCATION
 #   C:\Users\natha\scripts\n8hotkeys\config\n8hotkeys.ico
@@ -57,6 +47,8 @@
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
+#   v1.5.4 - 2026-05-26 12:33:32 -07:00
+#            Moved recording marker hotkey ownership to N8 Clips.
 #   v1.5.3 - 2026-05-26 00:18:00 -07:00
 #            Added Git hygiene for Hotkeys as an independent module repo.
 #   v1.5.2 - 2026-05-25 23:16:00 -07:00
@@ -159,7 +151,7 @@ $AudioInputDevices = @(
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.5.0"
+$N8HotkeysVersion = "1.5.4"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $AudioRoot   = Join-Path $ConfigRoot "audio"
@@ -479,9 +471,7 @@ $HK_DISCORD       = 4
 $HK_CHATGPT       = 5
 $HK_AUDIO_OUT     = 6
 $HK_AUDIO_IN      = 7
-$HK_MARKER_NORMAL = 8
-$HK_MARKER_BIG    = 9
-$HK_BF6           = 10
+$HK_BF6           = 8
 
 # ---- MODIFIER / VIRTUAL KEY CONSTANTS ----
 $MOD_CTRL_ALT = [uint32]0x0003
@@ -494,9 +484,6 @@ $VK_D         = [uint32]0x44
 $VK_Q         = [uint32]0x51
 $VK_O         = [uint32]0x4F
 $VK_P         = [uint32]0x50
-$VK_M         = [uint32]0x4D
-$VK_COMMA     = [uint32]0xBC
-
 # ---- WIN API + HIDDEN FORM ----
 Add-Type @"
 using System;
@@ -813,7 +800,7 @@ Config: $ConfigRoot
 BF6 detection mode:
 Mode: foreground-window detection
 App/system hotkeys: blocked while BF6 is foreground
-Marker hotkeys: BF6 foreground only
+Recording marker hotkeys: owned by N8 Clips
 
 Settings load:
 Last loaded: $lastLoaded
@@ -828,9 +815,7 @@ Show images: $script:N8ShowImages
 Custom paint: $script:N8UseCustomPaint
 
 Current settings:
-Marker volume: $script:MarkerSoundVolumePercent%
 Audio folder: $script:AudioRoot
-Marker file: $script:MarkerFile
 "@
 
     $body = New-Object System.Windows.Forms.Label
@@ -1726,27 +1711,6 @@ function Focus-Battlefield {
     Write-Log "BF6 focus requested: brought window forward"
 }
 
-function Write-Marker {
-    param([string]$Label, [int]$PreRoll, [int]$PostRoll)
-    try {
-        $entry = [PSCustomObject]@{
-            wall_clock_time   = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
-            label             = $Label
-            pre_roll_seconds  = $PreRoll
-            post_roll_seconds = $PostRoll
-            note              = ""
-        }
-        if (!(Test-Path $IncomingPath)) { New-Item -ItemType Directory -Force -Path $IncomingPath | Out-Null }
-        if (Test-Path $MarkerFile) { $entry | Export-Csv -Path $MarkerFile -Append -NoTypeInformation }
-        else                       { $entry | Export-Csv -Path $MarkerFile -NoTypeInformation }
-
-        Write-Log "Marker saved: label=$Label pre_roll=$PreRoll post_roll=$PostRoll file=$MarkerFile"
-        Play-MarkerConfirmation $Label
-    } catch {
-        Write-Log "Failed to save marker '$Label': $($_.Exception.Message)" "ERROR"
-    }
-}
-
 function Is-BattlefieldForeground {
     $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess($BattlefieldProcess))
     $foreground = [HotkeyForm]::GetForegroundWindow()
@@ -1808,7 +1772,6 @@ function Toggle-AudioInput {
 
 # ---- HOTKEY HANDLER ----
 $blockedInBF = @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT, $HK_AUDIO_OUT, $HK_AUDIO_IN)
-$markerHotkeys = @($HK_MARKER_NORMAL, $HK_MARKER_BIG)
 $hotkeyNames = @{
     $HK_OBS           = "Ctrl+Alt+R"
     $HK_BF6           = "Ctrl+Alt+A"
@@ -1818,8 +1781,6 @@ $hotkeyNames = @{
     $HK_CHATGPT       = "Ctrl+Alt+Q"
     $HK_AUDIO_OUT     = "Ctrl+Alt+O"
     $HK_AUDIO_IN      = "Ctrl+Alt+P"
-    $HK_MARKER_NORMAL = "Ctrl+Alt+M"
-    $HK_MARKER_BIG    = "Ctrl+Alt+,"
 }
 
 function Handle-Hotkey {
@@ -1828,11 +1789,6 @@ function Handle-Hotkey {
     Write-Log "Hotkey pressed: $name"
 
     $battlefieldForeground = Is-BattlefieldForeground
-
-    if (($id -in $markerHotkeys) -and (-not $battlefieldForeground)) {
-        Write-Log "Marker hotkey ignored because BF6 is not foreground: $name"
-        return
-    }
 
     if ($battlefieldForeground -and ($id -in $blockedInBF)) {
         Write-Log "Hotkey blocked because BF6 is foreground: $name"
@@ -1853,8 +1809,6 @@ function Handle-Hotkey {
             $HK_CHATGPT       { Start-Process "https://chatgpt.com" }
             $HK_AUDIO_OUT     { Toggle-AudioOutput }
             $HK_AUDIO_IN      { Toggle-AudioInput }
-            $HK_MARKER_NORMAL { Write-Marker "normal" $NormalMarkerPreRoll  $NormalMarkerPostRoll }
-            $HK_MARKER_BIG    { Write-Marker "big"    $BigMarkerPreRoll     $BigMarkerPostRoll }
         }
     } catch {
         Write-Log "Error handling hotkey '$name': $($_.Exception.Message)" "ERROR"
@@ -1939,9 +1893,7 @@ $hotkeyRegistrations = @(
     @{ Id = $HK_DISCORD;       Name = "Ctrl+Alt+D"; Vk = $VK_D     },
     @{ Id = $HK_CHATGPT;       Name = "Ctrl+Alt+Q"; Vk = $VK_Q     },
     @{ Id = $HK_AUDIO_OUT;     Name = "Ctrl+Alt+O"; Vk = $VK_O     },
-    @{ Id = $HK_AUDIO_IN;      Name = "Ctrl+Alt+P"; Vk = $VK_P     },
-    @{ Id = $HK_MARKER_NORMAL; Name = "Ctrl+Alt+M"; Vk = $VK_M     },
-    @{ Id = $HK_MARKER_BIG;    Name = "Ctrl+Alt+,"; Vk = $VK_COMMA }
+    @{ Id = $HK_AUDIO_IN;      Name = "Ctrl+Alt+P"; Vk = $VK_P     }
 )
 
 function Register-N8Hotkey {
@@ -1979,7 +1931,7 @@ $form.Add_FormClosing({
     if (-not $NoTray) { Reset-N8CustomTrayMenu }
     $hwnd = $form.Handle
     foreach ($id in @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT,
-                      $HK_AUDIO_OUT, $HK_AUDIO_IN, $HK_MARKER_NORMAL, $HK_MARKER_BIG, $HK_BF6)) {
+                      $HK_AUDIO_OUT, $HK_AUDIO_IN, $HK_BF6)) {
         [HotkeyForm]::UnregisterHotKey($hwnd, $id) | Out-Null
     }
     if ($trayIcon) {
