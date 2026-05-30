@@ -1,7 +1,7 @@
-﻿# ======================================================
+# ======================================================
 # N8 Hotkeys
-# Version: 1.5.4
-# Last Updated: 2026-05-26 12:33:32 -07:00
+# Version: 1.5.5
+# Last Updated: 2026-05-30
 #
 # PURPOSE
 #   Background Windows hotkey utility for stream/game workflow.
@@ -9,7 +9,8 @@
 # ======================================================
 #
 # HOTKEYS
-#   Ctrl+Alt+R  = Open / bring forward OBS                 [blocked if BF6 is foreground]
+#   Ctrl+Alt+R  = OBS cycle: bring forward if not focused, minimize if focused,
+#                 do nothing if not running [blocked if BF6 is foreground]
 #   Ctrl+Alt+A  = Bring BF6 forward if running             [allowed while BF6 is background/minimized]
 #   Ctrl+Alt+X  = Open / cycle Chrome windows              [blocked if BF6 is foreground]
 #   Ctrl+Alt+Z  = Show terminals forward, then hide them backward [blocked if BF6 is foreground]
@@ -45,6 +46,10 @@
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
+#   v1.5.5 - 2026-05-30
+#            Changed Ctrl+Alt+R (OBS) to cycle mode: bring forward if not focused,
+#            minimize if focused. Do nothing if OBS is not running (prevents launching
+#            a second instance). Restores from tray using GetWindowsForProcessIncludingHidden.
 #   v1.5.4 - 2026-05-26 12:33:32 -07:00
 #            Moved recording marker hotkey ownership to N8 Clips.
 #   v1.5.3 - 2026-05-26 00:18:00 -07:00
@@ -149,7 +154,7 @@ $AudioInputDevices = @(
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.5.4"
+$N8HotkeysVersion = "1.5.5"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $IconRoot    = Join-Path $ConfigRoot "icons"
@@ -1639,7 +1644,30 @@ function Handle-Hotkey {
 
     try {
         switch ($id) {
-            $HK_OBS    { Focus-OrLaunch "obs64"   $OBSExe -WorkingDir $OBSWorkingDir }
+            $HK_OBS    {
+                $obsProc = Get-Process "obs64" -ErrorAction SilentlyContinue
+                if ($obsProc) {
+                    $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess("obs64"))
+                    if ($windows.Count -gt 0) {
+                        $hwnd = $windows[0]
+                        $fg = [HotkeyForm]::GetForegroundWindow()
+                        if ($fg -eq $hwnd) {
+                            [HotkeyForm]::ShowWindow($hwnd, 6) | Out-Null  # SW_MINIMIZE → OBS sends to tray
+                        } else {
+                            Focus-WindowHandle $hwnd
+                        }
+                    } else {
+                        # No visible window — OBS is in the tray; restore directly
+                        $hiddenWins = @([HotkeyForm]::GetWindowsForProcessIncludingHidden("obs64"))
+                        if ($hiddenWins.Count -gt 0) {
+                            $hwnd = $hiddenWins[0]
+                            [HotkeyForm]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
+                            [HotkeyForm]::SetForegroundWindow($hwnd) | Out-Null
+                        }
+                    }
+                }
+                # OBS not running: do nothing (prevents "OBS already running" dialog)
+            }
             $HK_BF6    { Focus-Battlefield }
             $HK_CHROME { Open-OrCycleChrome }
             $HK_UBUNTU { Open-OrCycleTerminal }
