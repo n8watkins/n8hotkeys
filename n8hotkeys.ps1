@@ -1,6 +1,6 @@
 # ======================================================
 # N8 Hotkeys
-# Version: 1.5.5
+# Version: 1.5.7
 # Last Updated: 2026-05-30
 #
 # PURPOSE
@@ -19,7 +19,6 @@
 #                 Close focused Discord window to tray when possible.
 #   Ctrl+Alt+Q  = Open ChatGPT                             [blocked if BF6 is foreground]
 #   Ctrl+Alt+O  = Toggle audio output device               [blocked if BF6 is foreground]
-#   Ctrl+Alt+P  = Toggle mic input device                  [blocked if BF6 is foreground]
 #   Recording marker hotkeys now belong to N8 Clips.
 #
 # IMPORTANT PATHS
@@ -46,6 +45,12 @@
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
+#   v1.5.7 - 2026-06-03
+#            Changed Ctrl+Alt+Z terminal cycling to refocus an existing terminal
+#            immediately when another app is foreground, instead of continuing a
+#            stale hide step first.
+#   v1.5.6 - 2026-05-30
+#            Removed Ctrl+Alt+P mic input toggle hotkey.
 #   v1.5.5 - 2026-05-30
 #            Changed Ctrl+Alt+R (OBS) to cycle mode: bring forward if not focused,
 #            minimize if focused. Do nothing if OBS is not running (prevents launching
@@ -147,14 +152,10 @@ $AudioOutputDevices = @(
     "Speakers (Realtek(R) Audio)",
     "Headset Earphone (HyperX Virtual Surround Sound)"
 )
-$AudioInputDevices = @(
-    "Desktop Microphone",
-    "Headset Microphone (HyperX Virtual Surround Sound)"
-)
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.5.5"
+$N8HotkeysVersion = "1.5.7"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $IconRoot    = Join-Path $ConfigRoot "icons"
@@ -217,6 +218,14 @@ function Write-Log {
     } catch {
         Write-Warning "Failed to write n8hotkeys log: $($_.Exception.Message)"
     }
+}
+
+# Single-instance guard: if another N8 Hotkeys worker is already running, exit
+# now so we never collide on the global hotkey registrations (error 1409).
+$script:N8HotkeysMutex = New-Object System.Threading.Mutex($false, "Local\N8Hotkeys_SingleInstance")
+if (-not $script:N8HotkeysMutex.WaitOne(0)) {
+    Write-Log "Another N8 Hotkeys instance is already running; exiting this one." "WARN"
+    exit 0
 }
 
 Write-Log "Hotkeys started"
@@ -411,8 +420,7 @@ $HK_UBUNTU        = 3
 $HK_DISCORD       = 4
 $HK_CHATGPT       = 5
 $HK_AUDIO_OUT     = 6
-$HK_AUDIO_IN      = 7
-$HK_BF6           = 8
+$HK_BF6           = 7
 
 # ---- MODIFIER / VIRTUAL KEY CONSTANTS ----
 $MOD_CTRL_ALT = [uint32]0x0003
@@ -424,7 +432,6 @@ $VK_Z         = [uint32]0x5A
 $VK_D         = [uint32]0x44
 $VK_Q         = [uint32]0x51
 $VK_O         = [uint32]0x4F
-$VK_P         = [uint32]0x50
 # ---- WIN API + HIDDEN FORM ----
 Add-Type @"
 using System;
@@ -508,10 +515,10 @@ public class HotkeyForm : Form {
 
 # ---- STATE ----
 $script:audioOutputIndex = 0
-$script:audioInputIndex  = 0
 $script:windowCycles = @{}
 $script:terminalCycleDirection = "show"
 $script:terminalCycleIndex = 0
+$script:terminalLastHandle = [int64]0
 $script:lastSettingsReload = if ($script:lastSettingsReload) { $script:lastSettingsReload } else { [datetime]::MinValue }
 $script:lastSettingsLoadOk = if ($null -ne $script:lastSettingsLoadOk) { $script:lastSettingsLoadOk } else { $false }
 $script:lastSettingsLoadMessage = if ($script:lastSettingsLoadMessage) { $script:lastSettingsLoadMessage } else { "Not loaded yet" }
@@ -535,13 +542,6 @@ function Initialize-AudioState {
         Write-Log "Failed to initialize playback audio state: $($_.Exception.Message)" "ERROR"
     }
     try {
-        $currentIn = Get-AudioDevice -Recording
-        for ($i = 0; $i -lt $AudioInputDevices.Count; $i++) {
-            if ($currentIn.Name -eq $AudioInputDevices[$i] -or $currentIn.Name -like "*$($AudioInputDevices[$i])*") {
-                $script:audioInputIndex = $i
-                break
-            }
-        }
     } catch {
         Write-Log "Failed to initialize recording audio state: $($_.Exception.Message)" "ERROR"
     }
@@ -1483,7 +1483,42 @@ function Open-OrCycleTerminal {
         Start-Process "wt.exe" -ArgumentList "-p Ubuntu"
         $script:terminalCycleDirection = "show"
         $script:terminalCycleIndex = 0
+        $script:terminalLastHandle = [int64]0
         Write-Log "Terminal cycle reset: launched new terminal"
+        return
+    }
+
+    $fg = [HotkeyForm]::GetForegroundWindow()
+    $focusedTerminalIndex = -1
+    for ($i = 0; $i -lt $windows.Count; $i++) {
+        if ($windows[$i] -eq $fg) {
+            $focusedTerminalIndex = $i
+            break
+        }
+    }
+
+    if ($focusedTerminalIndex -lt 0) {
+        $targetIndex = -1
+        if ($script:terminalLastHandle -ne 0) {
+            for ($i = 0; $i -lt $windows.Count; $i++) {
+                if ($windows[$i].ToInt64() -eq $script:terminalLastHandle) {
+                    $targetIndex = $i
+                    break
+                }
+            }
+        }
+
+        if ($targetIndex -lt 0) {
+            if ($script:terminalCycleIndex -lt 0 -or $script:terminalCycleIndex -ge $windows.Count) {
+                $script:terminalCycleIndex = 0
+            }
+            $targetIndex = $script:terminalCycleIndex
+        }
+
+        Focus-WindowHandle $windows[$targetIndex]
+        $script:terminalLastHandle = $windows[$targetIndex].ToInt64()
+        $script:terminalCycleIndex = $targetIndex
+        Write-Log "Terminal cycle refocused existing terminal because foreground was not Terminal"
         return
     }
 
@@ -1497,6 +1532,7 @@ function Open-OrCycleTerminal {
         }
 
         Focus-WindowHandle $windows[$script:terminalCycleIndex]
+        $script:terminalLastHandle = $windows[$script:terminalCycleIndex].ToInt64()
 
         if ($script:terminalCycleIndex -ge ($windows.Count - 1)) {
             $script:terminalCycleDirection = "hide"
@@ -1512,6 +1548,7 @@ function Open-OrCycleTerminal {
         $script:terminalCycleDirection = "show"
         $script:terminalCycleIndex = 0
         Focus-WindowHandle $windows[0]
+        $script:terminalLastHandle = $windows[0].ToInt64()
         if ($windows.Count -gt 1) { $script:terminalCycleIndex = 1 }
         return
     }
@@ -1604,21 +1641,9 @@ function Toggle-AudioOutput {
     }
 }
 
-function Toggle-AudioInput {
-    if ($AudioInputDevices.Count -eq 0) { return }
-    $script:audioInputIndex = ($script:audioInputIndex + 1) % $AudioInputDevices.Count
-    $name = $AudioInputDevices[$script:audioInputIndex]
-    Write-Log "Audio toggle attempted: input -> $name"
-    try {
-        Set-DefaultAudioDevice (Resolve-AudioDevice -Type "Recording" -Name $name)
-    } catch {
-        Write-Log "Audio input toggle failed for '$name': $($_.Exception.Message)" "ERROR"
-        Write-Warning $_.Exception.Message
-    }
-}
 
 # ---- HOTKEY HANDLER ----
-$blockedInBF = @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT, $HK_AUDIO_OUT, $HK_AUDIO_IN)
+$blockedInBF = @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT, $HK_AUDIO_OUT)
 $hotkeyNames = @{
     $HK_OBS           = "Ctrl+Alt+R"
     $HK_BF6           = "Ctrl+Alt+A"
@@ -1627,7 +1652,6 @@ $hotkeyNames = @{
     $HK_DISCORD       = "Ctrl+Alt+D"
     $HK_CHATGPT       = "Ctrl+Alt+Q"
     $HK_AUDIO_OUT     = "Ctrl+Alt+O"
-    $HK_AUDIO_IN      = "Ctrl+Alt+P"
 }
 
 function Handle-Hotkey {
@@ -1665,8 +1689,16 @@ function Handle-Hotkey {
                             [HotkeyForm]::SetForegroundWindow($hwnd) | Out-Null
                         }
                     }
+                } else {
+                    # OBS not running: launch it from its bin\64bit folder
+                    # (OBS must start from there or it errors).
+                    if (Test-Path $OBSExe) {
+                        Start-Process -FilePath $OBSExe -WorkingDirectory $OBSWorkingDir
+                        Write-Log "OBS not running - launched: $OBSExe"
+                    } else {
+                        Write-Log "OBS not running and OBS exe not found at: $OBSExe" "WARN"
+                    }
                 }
-                # OBS not running: do nothing (prevents "OBS already running" dialog)
             }
             $HK_BF6    { Focus-Battlefield }
             $HK_CHROME { Open-OrCycleChrome }
@@ -1678,7 +1710,6 @@ function Handle-Hotkey {
             }
             $HK_CHATGPT       { Start-Process "https://chatgpt.com" }
             $HK_AUDIO_OUT     { Toggle-AudioOutput }
-            $HK_AUDIO_IN      { Toggle-AudioInput }
         }
     } catch {
         Write-Log "Error handling hotkey '$name': $($_.Exception.Message)" "ERROR"
@@ -1762,8 +1793,7 @@ $hotkeyRegistrations = @(
     @{ Id = $HK_UBUNTU;        Name = "Ctrl+Alt+Z"; Vk = $VK_Z     },
     @{ Id = $HK_DISCORD;       Name = "Ctrl+Alt+D"; Vk = $VK_D     },
     @{ Id = $HK_CHATGPT;       Name = "Ctrl+Alt+Q"; Vk = $VK_Q     },
-    @{ Id = $HK_AUDIO_OUT;     Name = "Ctrl+Alt+O"; Vk = $VK_O     },
-    @{ Id = $HK_AUDIO_IN;      Name = "Ctrl+Alt+P"; Vk = $VK_P     }
+    @{ Id = $HK_AUDIO_OUT;     Name = "Ctrl+Alt+O"; Vk = $VK_O     }
 )
 
 function Register-N8Hotkey {
@@ -1801,7 +1831,7 @@ $form.Add_FormClosing({
     if (-not $NoTray) { Reset-N8CustomTrayMenu }
     $hwnd = $form.Handle
     foreach ($id in @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT,
-                      $HK_AUDIO_OUT, $HK_AUDIO_IN, $HK_BF6)) {
+                      $HK_AUDIO_OUT, $HK_BF6)) {
         [HotkeyForm]::UnregisterHotKey($hwnd, $id) | Out-Null
     }
     if ($trayIcon) {
