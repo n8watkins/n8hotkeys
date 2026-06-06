@@ -223,7 +223,15 @@ function Write-Log {
 # Single-instance guard: if another N8 Hotkeys worker is already running, exit
 # now so we never collide on the global hotkey registrations (error 1409).
 $script:N8HotkeysMutex = New-Object System.Threading.Mutex($false, "Local\N8Hotkeys_SingleInstance")
-if (-not $script:N8HotkeysMutex.WaitOne(0)) {
+# WaitOne throws AbandonedMutexException if a previous instance was force-killed
+# (rather than exiting cleanly). That's not a conflict — it means the lock is
+# now ours — so treat it as acquired instead of crashing before we register.
+try {
+    $gotLock = $script:N8HotkeysMutex.WaitOne(0)
+} catch [System.Threading.AbandonedMutexException] {
+    $gotLock = $true
+}
+if (-not $gotLock) {
     Write-Log "Another N8 Hotkeys instance is already running; exiting this one." "WARN"
     exit 0
 }
