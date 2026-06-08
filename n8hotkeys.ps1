@@ -1496,40 +1496,6 @@ function Open-OrCycleTerminal {
         return
     }
 
-    $fg = [HotkeyForm]::GetForegroundWindow()
-    $focusedTerminalIndex = -1
-    for ($i = 0; $i -lt $windows.Count; $i++) {
-        if ($windows[$i] -eq $fg) {
-            $focusedTerminalIndex = $i
-            break
-        }
-    }
-
-    if ($focusedTerminalIndex -lt 0) {
-        $targetIndex = -1
-        if ($script:terminalLastHandle -ne 0) {
-            for ($i = 0; $i -lt $windows.Count; $i++) {
-                if ($windows[$i].ToInt64() -eq $script:terminalLastHandle) {
-                    $targetIndex = $i
-                    break
-                }
-            }
-        }
-
-        if ($targetIndex -lt 0) {
-            if ($script:terminalCycleIndex -lt 0 -or $script:terminalCycleIndex -ge $windows.Count) {
-                $script:terminalCycleIndex = 0
-            }
-            $targetIndex = $script:terminalCycleIndex
-        }
-
-        Focus-WindowHandle $windows[$targetIndex]
-        $script:terminalLastHandle = $windows[$targetIndex].ToInt64()
-        $script:terminalCycleIndex = $targetIndex
-        Write-Log "Terminal cycle refocused existing terminal because foreground was not Terminal"
-        return
-    }
-
     if ($script:terminalCycleDirection -ne "hide") {
         $script:terminalCycleDirection = "show"
     }
