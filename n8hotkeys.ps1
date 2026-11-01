@@ -1500,6 +1500,26 @@ function Open-OrCycleTerminal {
         $script:terminalCycleDirection = "show"
     }
 
+    $fg = [HotkeyForm]::GetForegroundWindow()
+    $focusedTerminalIndex = -1
+    for ($i = 0; $i -lt $windows.Count; $i++) {
+        if ($windows[$i] -eq $fg) {
+            $focusedTerminalIndex = $i
+            break
+        }
+    }
+
+    if ($focusedTerminalIndex -lt 0 -and $script:terminalCycleDirection -eq "hide") {
+        if ($script:terminalCycleIndex -lt 0 -or $script:terminalCycleIndex -ge $windows.Count) {
+            $script:terminalCycleIndex = $windows.Count - 1
+        }
+
+        Focus-WindowHandle $windows[$script:terminalCycleIndex]
+        $script:terminalLastHandle = $windows[$script:terminalCycleIndex].ToInt64()
+        Write-Log "Terminal cycle focused hide target because foreground was not Terminal"
+        return
+    }
+
     if ($script:terminalCycleDirection -eq "show") {
         if ($script:terminalCycleIndex -lt 0 -or $script:terminalCycleIndex -ge $windows.Count) {
             $script:terminalCycleIndex = 0
