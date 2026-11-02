@@ -23,26 +23,26 @@
 #
 # IMPORTANT PATHS
 #   Scripts folder:      C:\Users\natha\scripts
-#   Hotkeys folder:      C:\Users\natha\scripts\n8hotkeys
-#   Config folder:       C:\Users\natha\scripts\n8hotkeys\config
-#   Icons folder:        C:\Users\natha\scripts\n8hotkeys\config\icons
+#   Hotkeys folder:      C:\Users\natha\scripts\n8tray\n8hotkeys
+#   Config folder:       C:\Users\natha\scripts\n8tray\n8hotkeys\config
+#   Icons folder:        C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons
 #   OBS executable:      C:\Program Files\obs-studio\bin\64bit\obs64.exe
 #
 # SETTINGS LOCATION
-#   C:\Users\natha\scripts\n8hotkeys\config\settings.json
+#   C:\Users\natha\scripts\n8tray\n8hotkeys\config\settings.json
 #
 # LOG LOCATION
-#   C:\Users\natha\scripts\n8hotkeys\logs\n8hotkeys.log
+#   C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
 #
 # RECORDING MARKERS
 #   Recording marker hotkeys and marker writes now belong to N8 Clips.
 #
 # TRAY ICON LOCATION
-#   C:\Users\natha\scripts\n8hotkeys\config\n8hotkeys.ico
+#   C:\Users\natha\scripts\n8tray\n8hotkeys\config\n8hotkeys.ico
 #   If n8hotkeys.ico is missing, the script falls back to a default app icon.
 #
 # MANUAL RUN COMMAND
-#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
+#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
 #   v1.5.7 - 2026-06-03
@@ -224,8 +224,8 @@ function Write-Log {
 # now so we never collide on the global hotkey registrations (error 1409).
 $script:N8HotkeysMutex = New-Object System.Threading.Mutex($false, "Local\N8Hotkeys_SingleInstance")
 # WaitOne throws AbandonedMutexException if a previous instance was force-killed
-# (rather than exiting cleanly). That's not a conflict — it means the lock is
-# now ours — so treat it as acquired instead of crashing before we register.
+# (rather than exiting cleanly). That's not a conflict - it means the lock is
+# now ours - so treat it as acquired instead of crashing before we register.
 try {
     $gotLock = $script:N8HotkeysMutex.WaitOne(0)
 } catch [System.Threading.AbandonedMutexException] {
@@ -1675,7 +1675,7 @@ function Handle-Hotkey {
                             Focus-WindowHandle $hwnd
                         }
                     } else {
-                        # No visible window — OBS is in the tray; restore directly
+                        # No visible window - OBS is in the tray; restore directly
                         $hiddenWins = @([HotkeyForm]::GetWindowsForProcessIncludingHidden("obs64"))
                         if ($hiddenWins.Count -gt 0) {
                             $hwnd = $hiddenWins[0]
