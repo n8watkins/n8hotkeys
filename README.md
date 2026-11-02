@@ -85,13 +85,13 @@ show 1 -> show 2 -> show 3 -> hide 3 -> hide 2 -> hide 1 -> repeat
 Run Hotkeys as a standalone utility with its own tray icon:
 
 ```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
 ```
 
 Run Hotkeys as a worker without its own tray icon:
 
 ```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1" -NoTray
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
 ```
 
 `-NoTray` is intended for an external tray/control-plane process that starts, stops, and monitors Hotkeys as a background worker.
@@ -99,7 +99,7 @@ powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scr
 Hotkeys exposes this module contract:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\modular.json
+C:\Users\natha\scripts\n8tray\n8hotkeys\modular.json
 ```
 
 That manifest describes the module name, entry script, launch args, settings path, log path, and monitor hints. Hotkeys owns the hotkey behavior; the external tray owns tray UI and local autostart policy.
@@ -129,7 +129,7 @@ The standalone themed Settings panel includes:
 Custom menu assets live in:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\config\icons\menu
+C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons\menu
 ```
 
 Current wired assets:
@@ -148,7 +148,7 @@ Current wired assets:
 Raw/source icon assets are kept in:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\config\icons\raw
+C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons\raw
 ```
 
 The older flat copies under `config\icons` are preserved for compatibility, but new menu wiring reads from `config\icons\menu`.
@@ -158,7 +158,7 @@ The older flat copies under `config\icons` are preserved for compatibility, but 
 Editable settings live at:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\config\settings.json
+C:\Users\natha\scripts\n8tray\n8hotkeys\config\settings.json
 ```
 
 The running listener watches `config\settings.json`. Saving the file automatically reloads settings in memory. It does not restart the app. In standalone mode, you can also use the tray menu and choose `Reload Settings` / `Reload Config`.
@@ -175,7 +175,7 @@ Asset reload behavior:
 The tray icon uses:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\config\n8hotkeys.ico
+C:\Users\natha\scripts\n8tray\n8hotkeys\config\n8hotkeys.ico
 ```
 
 This icon is generated from the current N8 PNG asset and refreshed when `config\n8hotkeys.ico` is replaced.
@@ -187,14 +187,15 @@ If that file is missing or invalid, the script falls back to the default Windows
 The script writes meaningful events to:
 
 ```text
-C:\Users\natha\scripts\n8hotkeys\logs\n8hotkeys.log
+C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
 ```
 
 The log rotates at about 1 MB and keeps up to 5 backups.
 
 ## Git Notes
 
-This folder is intended to stand alone as its own repo. Commit scripts, docs, icons, `modular.json`, and `config\settings.example.json`.
+This folder is part of the [n8tray](https://github.com/n8watkins/n8tray) repo (it was the separate `n8watkins/n8hotkeys` repo until 2026-11-02).
+Commit scripts, docs, icons, `modular.json`, and `config\settings.example.json`.
 
 Do not commit local machine state:
 - `config\settings.json`
@@ -205,7 +206,7 @@ Do not commit local machine state:
 Recording marker hotkeys now belong to N8 Clips:
 
 ```text
-C:\Users\natha\scripts\n8clips
+C:\Users\natha\scripts\n8tray\n8clips
 ```
 
 N8 Clips writes marker entries to:
@@ -240,13 +241,13 @@ Get-AudioDevice -List
 ## How to Run
 
 ```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1"
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
 ```
 
 Worker-only run command:
 
 ```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8hotkeys\n8hotkeys.ps1" -NoTray
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
 ```
 
 ## Requirements
