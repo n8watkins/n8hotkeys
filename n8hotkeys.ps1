@@ -1,4 +1,4 @@
-# ======================================================
+﻿# ======================================================
 # N8 Hotkeys
 # Version: 1.5.7
 # Last Updated: 2026-05-30
@@ -664,10 +664,10 @@ function Show-N8Status {
 
     if ($script:N8UseCustomPaint) {
         $statusForm.Add_Paint({
-            param($sender, $eventArgs)
-            $graphics = $eventArgs.Graphics
+            param($src, $evtArgs)
+            $graphics = $evtArgs.Graphics
             $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($sender.Width - 1), ($sender.Height - 1)
+            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
             $path = New-N8RoundedRectanglePath $bounds 18
             $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
                 $bounds,
@@ -791,8 +791,8 @@ Owned by N8 Clips
     $statusForm.Controls.Add($closeButton)
 
     $statusForm.Add_FormClosed({
-        param($sender, $eventArgs)
-        foreach ($control in $sender.Controls) {
+        param($src, $evtArgs)
+        foreach ($control in $src.Controls) {
             if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
                 $control.Image.Dispose()
                 $control.Image = $null
@@ -829,10 +829,10 @@ function Show-N8SettingsPanel {
 
     if ($script:N8UseCustomPaint) {
         $settingsForm.Add_Paint({
-            param($sender, $eventArgs)
-            $graphics = $eventArgs.Graphics
+            param($src, $evtArgs)
+            $graphics = $evtArgs.Graphics
             $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($sender.Width - 1), ($sender.Height - 1)
+            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
             $path = New-N8RoundedRectanglePath $bounds 18
             $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
                 $bounds,
@@ -935,9 +935,9 @@ function Show-N8SettingsPanel {
     $settingsForm.Controls.Add($closeButton)
 
     $settingsForm.Add_FormClosed({
-        param($sender, $eventArgs)
+        param($src, $evtArgs)
         $stack = New-Object System.Collections.Stack
-        foreach ($control in $sender.Controls) { $stack.Push($control) }
+        foreach ($control in $src.Controls) { $stack.Push($control) }
         while ($stack.Count -gt 0) {
             $control = $stack.Pop()
             if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
@@ -1137,13 +1137,13 @@ function New-N8MenuRow {
     $label.Cursor = [System.Windows.Forms.Cursors]::Hand
 
     $enter = {
-        param($sender, $eventArgs)
-        $row = if ($sender -is [System.Windows.Forms.Label] -or $sender -is [System.Windows.Forms.PictureBox]) { $sender.Parent } else { $sender }
+        param($src, $evtArgs)
+        $row = if ($src -is [System.Windows.Forms.Label] -or $src -is [System.Windows.Forms.PictureBox]) { $src.Parent } else { $src }
         $row.BackColor = [System.Drawing.Color]::FromArgb(48, 68, 102)
     }
     $leave = {
-        param($sender, $eventArgs)
-        $row = if ($sender -is [System.Windows.Forms.Label] -or $sender -is [System.Windows.Forms.PictureBox]) { $sender.Parent } else { $sender }
+        param($src, $evtArgs)
+        $row = if ($src -is [System.Windows.Forms.Label] -or $src -is [System.Windows.Forms.PictureBox]) { $src.Parent } else { $src }
         if (!$row.ClientRectangle.Contains($row.PointToClient([System.Windows.Forms.Cursor]::Position))) {
             $row.BackColor = [System.Drawing.Color]::Transparent
         }
@@ -1151,7 +1151,7 @@ function New-N8MenuRow {
     $owner = $MenuForm
     $rowAction = $Action.GetNewClosure()
     $click = {
-        param($sender, $eventArgs)
+        param($src, $evtArgs)
         if (!$KeepOpen) {
             if ($owner -eq $script:customTrayMenu) {
                 Hide-N8CustomTrayMenu
@@ -1223,11 +1223,11 @@ function Show-N8FormWhenPaintReady {
 
     $handler = $null
     $handler = {
-        param($sender, $eventArgs)
-        $sender.Remove_Shown($handler)
-        $sender.BeginInvoke([System.Action]{
-            Set-N8CustomTrayMenuLocation $sender
-            $sender.Activate()
+        param($src, $evtArgs)
+        $src.Remove_Shown($handler)
+        $src.BeginInvoke([System.Action]{
+            Set-N8CustomTrayMenuLocation $src
+            $src.Activate()
         }) | Out-Null
     }.GetNewClosure()
 
@@ -1270,11 +1270,11 @@ function Show-N8CustomTrayMenu {
 
     if ($script:N8UseCustomPaint) {
         $menu.Add_Paint({
-            param($sender, $eventArgs)
-            $graphics = $eventArgs.Graphics
+            param($src, $evtArgs)
+            $graphics = $evtArgs.Graphics
             $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($sender.Width - 1), ($sender.Height - 1)
+            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
             $path = New-N8RoundedRectanglePath $bounds 18
             $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
                 $bounds,
@@ -1287,7 +1287,7 @@ function Show-N8CustomTrayMenu {
             $glowPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, 52, 139, 255)), 1.6
             $graphics.DrawPath($glowPen, $path)
 
-            $innerBounds = New-Object System.Drawing.Rectangle 1, 1, ($sender.Width - 3), ($sender.Height - 3)
+            $innerBounds = New-Object System.Drawing.Rectangle 1, 1, ($src.Width - 3), ($src.Height - 3)
             $innerPath = New-N8RoundedRectanglePath $innerBounds 16
             $innerPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(72, 115, 144, 190)), 1
             $graphics.DrawPath($innerPen, $innerPath)
@@ -1353,13 +1353,13 @@ function Show-N8CustomTrayMenu {
     New-N8MenuRow -MenuForm $menu -Text "Exit N8 Hotkeys" -Top 318 -Action { Write-Log "Exit requested from custom tray menu"; $form.Close() } -TextColor ([System.Drawing.Color]::FromArgb(255, 86, 101)) -IconPath $MenuPowerIcon
 
     $menu.Add_Deactivate({
-        param($sender, $eventArgs)
+        param($src, $evtArgs)
         Hide-N8CustomTrayMenu
     })
     $menu.Add_FormClosed({
-        param($sender, $eventArgs)
+        param($src, $evtArgs)
         $stack = New-Object System.Collections.Stack
-        foreach ($control in $sender.Controls) { $stack.Push($control) }
+        foreach ($control in $src.Controls) { $stack.Push($control) }
         while ($stack.Count -gt 0) {
             $control = $stack.Pop()
             if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
@@ -1751,8 +1751,8 @@ if ($NoTray) {
     $trayIcon.ContextMenuStrip = $trayMenu
     $trayIcon.Add_DoubleClick({ Open-N8Path $ScriptRoot })
     $trayIcon.Add_MouseUp({
-        param($sender, $eventArgs)
-        if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+        param($src, $evtArgs)
+        if ($evtArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
             Show-N8CustomTrayMenu
         }
     })
