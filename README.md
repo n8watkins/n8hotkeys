@@ -9,6 +9,7 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 
 | Version | Updated | Notes |
 |---|---:|---|
+| 1.6.0 | 2026-11-02 | Memory: no WPF assembly, AudioDeviceCmdlets loaded on the first Ctrl+Alt+O, hotkeys handled on arrival instead of a 50 ms poll, and the working set trimmed when idle (private bytes about 95 to 87 MB, working set about 115 to 9-19 MB). Fixed Ctrl+Alt+R restoring OBS from the tray. |
 | 1.5.4 | 2026-05-26 12:33:32 -07:00 | Moved recording marker hotkey ownership to N8 Clips. |
 | 1.5.3 | 2026-05-26 00:18:00 -07:00 | Added Git hygiene for Hotkeys as an independent module repo. |
 | 1.5.2 | 2026-05-25 23:16:00 -07:00 | Clarified Hotkeys as an independent worker module and moved tray-hub architecture details out of the Hotkeys docs. |
@@ -250,7 +251,20 @@ Worker-only run command:
 powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
 ```
 
+## Memory
+
+The worker is a `powershell.exe` with WinForms loaded, which alone is about 69 MB of private bytes; the script adds the rest.
+To stay small while idle it:
+
+- loads only WinForms and System.Drawing (no WPF);
+- imports `AudioDeviceCmdlets` on the first Ctrl+Alt+O instead of at startup;
+- handles a hotkey when it arrives (a `HotkeyQueued` event) instead of polling a queue 20 times a second, and checks `settings.json` once a second with plain .NET file calls;
+- collects garbage and trims its working set 5 s after startup and 30 s after the last hotkey or settings reload.
+
+Measured on 2026-11-02 (isolated copies, same settings): private bytes about 95 MB before and 87 MB after; working set about 115 MB before and 9-19 MB after.
+The larger options (running the hotkeys inside the N8 Tray process, or a small compiled worker) are compared in `docs\N8HOTKEYS_MEMORY_2026-11.md`.
+
 ## Requirements
 
-- `AudioDeviceCmdlets` PowerShell module - auto-installed on first run
+- `AudioDeviceCmdlets` PowerShell module - auto-installed on the first Ctrl+Alt+O if missing
 - Windows 10/11

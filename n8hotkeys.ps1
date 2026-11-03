@@ -1,7 +1,7 @@
 ﻿# ======================================================
 # N8 Hotkeys
-# Version: 1.5.7
-# Last Updated: 2026-05-30
+# Version: 1.6.0
+# Last Updated: 2026-11-02
 #
 # PURPOSE
 #   Background Windows hotkey utility for stream/game workflow.
@@ -45,6 +45,15 @@
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
+#   v1.6.0 - 2026-11-02
+#            Memory: no longer loads PresentationCore (WPF, unused) or scans
+#            every module folder for AudioDeviceCmdlets at startup; the module
+#            is imported on the first Ctrl+Alt+O, which also reads the current
+#            output device then (the first press still switches to the other
+#            one). Collects garbage and trims the working set once startup is
+#            done and 30 s after a burst of hotkeys or a settings reload.
+#            Fixed Ctrl+Alt+R restoring OBS from the tray: the hidden-window
+#            lookup it calls (GetWindowsForProcessIncludingHidden) did not exist.
 #   v1.5.7 - 2026-06-03
 #            Changed Ctrl+Alt+Z terminal cycling to refocus an existing terminal
 #            immediately when another app is foreground, instead of continuing a
@@ -155,7 +164,7 @@ $AudioOutputDevices = @(
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.5.7"
+$N8HotkeysVersion = "1.6.0"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $IconRoot    = Join-Path $ConfigRoot "icons"
@@ -404,22 +413,33 @@ $BattlefieldProcess   = "bf6"
 $OBSExe               = "C:\Program Files\obs-studio\bin\64bit\obs64.exe"
 $OBSWorkingDir        = "C:\Program Files\obs-studio\bin\64bit"
 
-# ---- ENSURE AudioDeviceCmdlets ----
-if (-not (Get-Module -ListAvailable -Name AudioDeviceCmdlets)) {
-    Write-Host "Installing AudioDeviceCmdlets module..."
-    Write-Log "Installing AudioDeviceCmdlets module"
-    Install-Module -Name AudioDeviceCmdlets -Force -Scope CurrentUser
-}
-try {
-    Import-Module AudioDeviceCmdlets -ErrorAction Stop
-} catch {
-    Write-Log "Failed to import AudioDeviceCmdlets: $($_.Exception.Message)" "ERROR"
+# ---- AudioDeviceCmdlets (loaded on first use) ----
+# Only Ctrl+Alt+O needs it, so it is imported then, not at startup: scanning
+# every module folder (Get-Module -ListAvailable) and importing it cost a few
+# MB for a hotkey that may never be pressed. Installed if it is missing.
+$script:audioModuleReady = $false
+function Import-N8AudioModule {
+    if ($script:audioModuleReady) { return $true }
+    try {
+        Import-Module AudioDeviceCmdlets -ErrorAction Stop
+    } catch {
+        try {
+            Write-Log "Installing AudioDeviceCmdlets module"
+            Install-Module -Name AudioDeviceCmdlets -Force -Scope CurrentUser -ErrorAction Stop
+            Import-Module AudioDeviceCmdlets -ErrorAction Stop
+        } catch {
+            Write-Log "Failed to import AudioDeviceCmdlets: $($_.Exception.Message)" "ERROR"
+            return $false
+        }
+    }
+    $script:audioModuleReady = $true
+    return $true
 }
 
 # ---- ASSEMBLIES ----
+# WinForms and System.Drawing only: nothing here uses WPF (PresentationCore).
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName PresentationCore
 
 # ---- HOTKEY IDs ----
 $HK_OBS           = 1
@@ -464,6 +484,8 @@ public class HotkeyForm : Form {
     [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll", EntryPoint="GetWindowLong")] public static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll", EntryPoint="SetWindowLong")] public static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+    [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -473,6 +495,9 @@ public class HotkeyForm : Form {
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_APPWINDOW = 0x00040000;
     public ConcurrentQueue<int> HotkeyQueue = new ConcurrentQueue<int>();
+    // Raised on the UI thread after a hotkey is queued, so the script drains
+    // the queue right away instead of polling it.
+    public event EventHandler HotkeyQueued;
 
     public HotkeyForm() {
         this.Text            = "N8HotkeyListener";
@@ -488,6 +513,9 @@ public class HotkeyForm : Form {
             HotkeyQueue.Enqueue(m.WParam.ToInt32());
         }
         base.WndProc(ref m);
+        if (m.Msg == WM_HOTKEY && HotkeyQueued != null) {
+            HotkeyQueued(this, EventArgs.Empty);
+        }
     }
 
     public static IntPtr[] GetTopLevelWindowsForProcess(string processName) {
@@ -511,6 +539,37 @@ public class HotkeyForm : Form {
         }, IntPtr.Zero);
 
         return windows.OrderBy(h => h.ToInt64()).ToArray();
+    }
+
+    // Like GetTopLevelWindowsForProcess, but hidden windows too (an app
+    // minimized to the tray, such as OBS, hides its main window).
+    public static IntPtr[] GetWindowsForProcessIncludingHidden(string processName) {
+        HashSet<uint> processIds = new HashSet<uint>(
+            Process.GetProcessesByName(processName).Select(p => (uint)p.Id)
+        );
+
+        List<IntPtr> windows = new List<IntPtr>();
+        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+            if (GetWindowTextLength(hWnd) == 0) {
+                return true;
+            }
+
+            uint processId;
+            GetWindowThreadProcessId(hWnd, out processId);
+            if (processIds.Contains(processId)) {
+                windows.Add(hWnd);
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        return windows.OrderBy(h => h.ToInt64()).ToArray();
+    }
+
+    // Lets Windows page out what an idle process does not touch (the same
+    // as EmptyWorkingSet). Pages come back on demand; nothing is lost.
+    public static void TrimWorkingSet() {
+        SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
     }
 
     public static void HideFromAltTab(IntPtr hWnd) {
@@ -537,7 +596,10 @@ $script:customTrayStatusLabel = $null
 
 # ---- INITIALIZE AUDIO STATE FROM CURRENT DEFAULT DEVICES ----
 # This ensures the first button press always switches to the OTHER device.
+# Runs on the first Ctrl+Alt+O, so it reads the device current at that time.
+$script:audioStateReady = $false
 function Initialize-AudioState {
+    $script:audioStateReady = $true
     try {
         $currentOut = Get-AudioDevice -Playback
         for ($i = 0; $i -lt $AudioOutputDevices.Count; $i++) {
@@ -548,10 +610,6 @@ function Initialize-AudioState {
         }
     } catch {
         Write-Log "Failed to initialize playback audio state: $($_.Exception.Message)" "ERROR"
-    }
-    try {
-    } catch {
-        Write-Log "Failed to initialize recording audio state: $($_.Exception.Message)" "ERROR"
     }
 }
 
@@ -1624,6 +1682,8 @@ function Set-DefaultAudioDevice {
 
 function Toggle-AudioOutput {
     if ($AudioOutputDevices.Count -eq 0) { return }
+    if (-not (Import-N8AudioModule)) { return }
+    if (-not $script:audioStateReady) { Initialize-AudioState }
     $script:audioOutputIndex = ($script:audioOutputIndex + 1) % $AudioOutputDevices.Count
     $name = $AudioOutputDevices[$script:audioOutputIndex]
     Write-Log "Audio toggle attempted: output -> $name"
@@ -1710,6 +1770,31 @@ function Handle-Hotkey {
     }
 }
 
+# ---- MEMORY ----
+# A full garbage collection, then the working set trimmed, once startup is
+# done and again 30 s after the last hotkey or settings reload (one trim per
+# burst). The process is idle almost all the time, so this keeps what it
+# holds in RAM small without changing anything it does.
+function Invoke-N8MemoryTrim {
+    param([string]$Reason)
+    try {
+        [System.GC]::Collect()
+        [System.GC]::WaitForPendingFinalizers()
+        [System.GC]::Collect()
+        [HotkeyForm]::TrimWorkingSet()
+    } catch {
+        Write-Log "Memory trim failed ($Reason): $($_.Exception.Message)" "WARN"
+    }
+}
+
+function Request-N8MemoryTrim {
+    param([int]$DelayMs = 30000)
+    if (-not $script:trimTimer) { return }
+    $script:trimTimer.Stop()
+    $script:trimTimer.Interval = $DelayMs
+    $script:trimTimer.Start()
+}
+
 # ---- BUILD FORM ----
 $form = New-Object HotkeyForm
 $form.Text = if ($NoTray) { "N8 Hotkeys Worker" } else { "N8 Hotkeys" }
@@ -1759,23 +1844,45 @@ if ($NoTray) {
     $trayIcon.Visible = $true
 }
 
-$timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 50
-$timer.Add_Tick({
-    $id = 0
-    while ($form.HotkeyQueue.TryDequeue([ref]$id)) {
-        Handle-Hotkey $id
+# Hotkeys are handled when they arrive (HotkeyQueued, on the UI thread), not
+# by a 50 ms polling timer that woke the process 20 times a second. A hotkey
+# pressed while one is being handled waits in the queue for that loop.
+$script:drainingHotkeys = $false
+function Invoke-N8HotkeyQueue {
+    if ($script:drainingHotkeys) { return }
+    $script:drainingHotkeys = $true
+    try {
+        $id = 0
+        $handled = $false
+        while ($form.HotkeyQueue.TryDequeue([ref]$id)) {
+            Handle-Hotkey $id
+            $handled = $true
+        }
+        if ($handled) { Request-N8MemoryTrim }
+    } finally {
+        $script:drainingHotkeys = $false
     }
+}
+$script:hotkeysListening = $false
+$form.Add_HotkeyQueued({ if ($script:hotkeysListening) { Invoke-N8HotkeyQueue } })
+
+$script:trimTimer = New-Object System.Windows.Forms.Timer
+$script:trimTimer.Add_Tick({
+    $script:trimTimer.Stop()
+    Invoke-N8MemoryTrim "idle"
 })
 
 $settingsPollTimer = New-Object System.Windows.Forms.Timer
 $settingsPollTimer.Interval = 1000
+# Plain .NET file calls: this runs every second, and the Test-Path/Get-Item
+# provider machinery kept the idle process's memory warm for nothing.
 $settingsPollTimer.Add_Tick({
-    if (!(Test-Path $SettingsFile)) { return }
-    $currentWriteTime = (Get-Item -LiteralPath $SettingsFile).LastWriteTimeUtc
+    if (-not [System.IO.File]::Exists($SettingsFile)) { return }
+    $currentWriteTime = [System.IO.File]::GetLastWriteTimeUtc($SettingsFile)
     if ($currentWriteTime -ne $script:lastSettingsWriteTime) {
         $script:lastSettingsWriteTime = $currentWriteTime
         Reload-N8Settings "settings.json changed"
+        Request-N8MemoryTrim
     }
 })
 
@@ -1807,21 +1914,25 @@ function Register-N8Hotkey {
 }
 
 $form.Add_Shown({
-    Initialize-AudioState
     $hwnd = $form.Handle
     [HotkeyForm]::HideFromAltTab($hwnd)
     $form.Hide()
     foreach ($registration in $hotkeyRegistrations) {
         Register-N8Hotkey -WindowHandle $hwnd -Registration $registration
     }
-    $timer.Start()
+    $script:hotkeysListening = $true
+    Invoke-N8HotkeyQueue
     $settingsPollTimer.Start()
+    # Startup is done once the message loop runs; trim shortly after.
+    Request-N8MemoryTrim -DelayMs 5000
 })
 
 $form.Add_FormClosing({
-    $timer.Stop()
+    $script:hotkeysListening = $false
     $settingsPollTimer.Stop()
     $settingsPollTimer.Dispose()
+    $script:trimTimer.Stop()
+    $script:trimTimer.Dispose()
     if (-not $NoTray) { Reset-N8CustomTrayMenu }
     $hwnd = $form.Handle
     foreach ($id in @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT,
