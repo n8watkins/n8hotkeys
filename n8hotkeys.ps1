@@ -1,7 +1,7 @@
 ﻿# ======================================================
 # N8 Hotkeys
-# Version: 1.6.0
-# Last Updated: 2026-11-02
+# Version: 1.7.0
+# Last Updated: 2026-11-06
 #
 # PURPOSE
 #   Background Windows hotkey utility for stream/game workflow.
@@ -164,7 +164,7 @@ $AudioOutputDevices = @(
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.6.0"
+$N8HotkeysVersion = "1.7.0"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $IconRoot    = Join-Path $ConfigRoot "icons"

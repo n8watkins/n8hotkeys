@@ -1,6 +1,6 @@
 ﻿# N8 Hotkeys
 
-Version: 1.5.4
+Version: 1.7.0
 Last updated: 2026-05-26 12:33:32 -07:00
 
 Global hotkey listener for N8's setup. Runs silently in the background - no AutoHotkey required.
@@ -9,6 +9,7 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 
 | Version | Updated | Notes |
 |---|---:|---|
+| 1.7.0 | 2026-11-06 | Commentary now owns F8 independently; stopping Hotkeys no longer disables Commentary. |
 | 1.6.0 | 2026-11-02 | Memory: no WPF assembly, AudioDeviceCmdlets loaded on the first Ctrl+Alt+O, hotkeys handled on arrival instead of a 50 ms poll, and the working set trimmed when idle (private bytes about 95 to 87 MB, working set about 115 to 9-19 MB). Fixed Ctrl+Alt+R restoring OBS from the tray. |
 | 1.5.4 | 2026-05-26 12:33:32 -07:00 | Moved recording marker hotkey ownership to N8 Clips. |
 | 1.5.3 | 2026-05-26 00:18:00 -07:00 | Added Git hygiene for Hotkeys as an independent module repo. |

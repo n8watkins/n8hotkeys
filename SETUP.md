@@ -1,6 +1,6 @@
 ﻿# N8 Hotkeys Setup
 
-Version: 1.5.4
+Version: 1.7.0
 Last updated: 2026-05-26 12:33:32 -07:00
 
 ## Run
