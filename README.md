@@ -6,6 +6,24 @@ Last updated: 2026-11-09
 Global hotkey worker for N8's setup.
 It runs hidden in the background, started, watched and stopped by N8 Tray; no AutoHotkey required.
 
+## Native helper (2.0.0, opt-in)
+
+`helper\` is N8 Hotkeys rebuilt as a small native program (Rust): the same six hotkeys and behavior, about 2 MB of private memory instead of about 81 MB for the PowerShell worker.
+It follows the N8 Tray contract v2 as a file-status app, so any N8 Tray (and the coming one) finds, shows and stops it.
+The PowerShell worker stays the default until you switch.
+
+- **Install:** `.\install-helper.ps1` in this folder builds it with Rust (`cargo`, MSVC toolchain; build files go to `%LOCALAPPDATA%\N8Tray\build\n8hotkeys`), copies it to `bin\n8hotkeys.exe` and writes N8 Tray's manifest (`%LOCALAPPDATA%\N8Tray\modules\n8hotkeys.json`).
+  `-Exe <path>` installs a helper built elsewhere; `-Uninstall` removes both.
+- **Switch:** in N8 Tray's `config\settings.json` add `"hotkeys": { "helper": "native" }`, then restart N8 Tray (or stop N8 Hotkeys from the tray and start it again).
+  Switch back with `"powershell"` (or by removing the entry).
+  With `native` but no installed helper, N8 Tray runs the worker and says so in its log.
+- **Status:** `%LOCALAPPDATA%\N8Tray\run\n8hotkeys.status.json` every 5 s: each hotkey `ready` or `failed` with the reason ("Another app already uses Ctrl+Alt+O"), the audio output line (the current device and the one Ctrl+Alt+O switches to), and its memory and CPU.
+- **Audio:** Ctrl+Alt+O reads the current device on every press and switches through Windows' own audio policy interface (the one AudioDeviceCmdlets wraps), so it needs no PowerShell module. The devices are `DEVICES` in `helper\src\audio.rs`.
+- **Apps it opens** (Chrome, Windows Terminal, Discord, ChatGPT) are started by Explorer, as from the Start menu, so they never count as N8 Hotkeys' memory.
+- **Stop:** `bin\n8hotkeys.exe --stop`, or N8 Tray's Stop: the same named event as the worker (`Local\N8Hotkeys_StopRequest`); the log ends with `Hotkeys exited (stop requested)`. It shares the worker's single-instance mutex and log file, so only one of them runs.
+- **Tray icon:** its own small icon (Open log, Quit) only while no N8 Tray hosts it; N8 Tray 0.29.0 and later list it in the host lease, so it shows no icon there. `--no-tray` never shows it.
+- **Checks:** `tools\probe-hotkeys-helper.ps1` (CI, Windows) runs the conformance kit's `check` and `probe`, the lease, and `--stop`.
+
 ## Bindings
 
 | Hotkey | Action |
