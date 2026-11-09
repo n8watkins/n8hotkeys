@@ -1,14 +1,129 @@
 ﻿# N8 Hotkeys
 
-Version: 1.7.1
+Version: 1.8.0
 Last updated: 2026-11-09
 
-Global hotkey listener for N8's setup. Runs silently in the background - no AutoHotkey required.
+Global hotkey worker for N8's setup.
+It runs hidden in the background, started, watched and stopped by N8 Tray; no AutoHotkey required.
+
+## Bindings
+
+| Hotkey | Action |
+|---|---|
+| Ctrl+Alt+R | OBS: bring forward, minimize when focused, restore from its tray when hidden; does nothing when OBS is not running |
+| Ctrl+Alt+X | Open / cycle Chrome windows |
+| Ctrl+Alt+Z | Show terminals forward, then hide them backward |
+| Ctrl+Alt+D | Open / bring forward Discord, close the focused window to tray |
+| Ctrl+Alt+Q | Open ChatGPT |
+| Ctrl+Alt+O | Switch audio output between the Realtek speakers and the HyperX headset |
+
+Every hotkey is registered with `RegisterHotKey` and `MOD_NOREPEAT`: no keyboard hook and no injected input, so a modifier can never get stuck.
+Ctrl+Alt+R never launches OBS, so it cannot race N8 Commentary into a second OBS; start OBS yourself or with N8 Commentary.
+
+## Battlefield Blocking
+
+While `bf6.exe` is the foreground window, every hotkey does nothing (the press is logged as blocked).
+If BF6 is minimized, closed, or visible in the background but not focused, the hotkeys work.
+
+## Terminal Cycle
+
+`Ctrl+Alt+Z` walks through terminal windows like this:
+
+```text
+show 1 -> show 2 -> show 3 -> hide 3 -> hide 2 -> hide 1 -> repeat
+```
+
+## Audio Switching
+
+Ctrl+Alt+O reads the current playback device on every press and switches to the other one, so a change made elsewhere (the Windows sound flyout, a headset reconnecting) never makes a press do nothing.
+It sets both the default and the communications device.
+
+The devices are listed in `lib\N8Hotkeys.Core.ps1`:
+
+```powershell
+$AudioOutputDevices = @(
+    "Speakers (Realtek(R) Audio)",
+    "Headset Earphone (HyperX Virtual Surround Sound)"
+)
+```
+
+A partial name matches too.
+To see the exact names, run `Get-AudioDevice -List`.
+
+It needs the `AudioDeviceCmdlets` PowerShell module, which N8 Hotkeys never installs by itself.
+If the module is missing, Ctrl+Alt+O logs an error, the status file says so and N8 Tray shows "Running, audio switching unavailable".
+Install it yourself:
+
+```powershell
+Install-Module AudioDeviceCmdlets -Scope CurrentUser
+```
+
+The module is imported on the first Ctrl+Alt+O, not at startup; a later press tries again, so installing it needs no restart.
+
+## Status File
+
+`logs\status.json` is written when the worker starts, when its state changes and when it stops.
+It lists each hotkey as `registered` or `failed` with the reason (for example "Another app already uses Ctrl+Alt+O" for Windows error 1409), and the audio module as `available`, `ready`, `missing` or `failed`.
+Its shape follows the tray contract v2 status document (`contract`, `id`, `version`, `pid`, `state`, `summary`, `components`).
+N8 Tray uses it only while its `pid` is the running worker, and shows a failed hotkey or a missing module instead of plain "Running".
+
+## Start And Stop
+
+N8 Tray starts the worker with:
+
+```powershell
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
+```
+
+`start-n8hotkeys.bat` runs the same command.
+`-NoTray` is kept because N8 Tray finds the worker by it; the worker has no tray icon of its own either way.
+A `Local\N8Hotkeys_SingleInstance` mutex keeps a second copy from starting.
+
+To stop it, N8 Tray sets the named event `Local\N8Hotkeys_StopRequest`.
+The worker unregisters its hotkeys, writes `"state": "stopped"` and logs `Hotkeys exited (stop requested)`.
+A worker that has not exited after 5 seconds (or an older one without the event) is force-stopped, and N8 Tray logs that.
+So a log that ends without an "exited" line means a crash; N8 Tray then restarts the worker, up to 3 times with a growing delay.
+
+`modular.json` describes the module for N8 Tray: entry script, launch arguments, log, status file and monitor hints.
+
+## Logging
+
+```text
+C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
+```
+
+One line per event: start, each registration, each press, errors and the exit with its reason.
+The log rotates at about 1 MB and keeps up to 5 backups.
+
+## Memory
+
+The worker is a `powershell.exe` with WinForms loaded; that host alone is about 67 MB of private bytes, and the script adds the rest.
+To stay small while idle it loads only WinForms and System.Drawing, imports `AudioDeviceCmdlets` on the first Ctrl+Alt+O, handles a hotkey when it arrives instead of polling, and trims its working set 5 s after startup and 30 s after the last hotkey.
+Nothing runs on a timer while idle.
+Going much lower means leaving PowerShell: the approved rebuild is a small Rust helper (see `docs\N8HOTKEYS_MEMORY_2026-11.md` for the earlier comparison).
+
+## Git Notes
+
+This folder is part of the [n8tray-modules](https://github.com/n8watkins/n8tray-modules) repo, named `n8tray` until 2026-11-09.
+It was the separate `n8watkins/n8hotkeys` repo until 2026-11-02.
+`logs\` is local machine state and is not committed.
+There is no settings file: everything is in the scripts.
+
+## Recording Markers
+
+N8 Hotkeys does not register `Ctrl+Alt+M` or `Ctrl+Alt+,`.
+The recording markers moved to N8 Clips in 1.5.4; N8 Clips is retired, and its code is in the repository's history.
+
+## Requirements
+
+- Windows 10/11 with Windows PowerShell 5.1
+- The `AudioDeviceCmdlets` PowerShell module for Ctrl+Alt+O (installed by you, never automatically)
 
 ## Version Notes
 
 | Version | Updated | Notes |
 |---|---:|---|
+| 1.8.0 | 2026-11-09 | Ctrl+Alt+O reads the current output device on every press, so a device changed elsewhere no longer makes a press do nothing. AudioDeviceCmdlets is never installed at runtime; a missing module is logged and shown in N8 Tray. `logs\status.json` lists each hotkey as registered or failed, and N8 Tray shows a failed one instead of plain "Running". Stops gracefully on N8 Tray's named stop event, so the log tells a stop from a crash. Ctrl+Alt+R no longer launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the unused `settings.json` with its one-second poll, and the legacy standalone tray UI with its 10.9 MB of icons (the script went from 1,949 to about 1,050 lines, library included). |
 | 1.7.1 | 2026-11-09 | The status window no longer says recording markers belong to N8 Clips, which is retired and gone from the repository. |
 | 1.7.0 | 2026-11-06 | Version bump only, with N8 Commentary 0.5.0; no code changed. N8 Hotkeys never registered F8: N8 Commentary owns F7 and F8. |
 | 1.6.0 | 2026-11-02 | Memory: no WPF assembly, AudioDeviceCmdlets loaded on the first Ctrl+Alt+O, hotkeys handled on arrival instead of a 50 ms poll, and the working set trimmed when idle (private bytes about 95 to 87 MB, working set about 115 to 9-19 MB). Fixed Ctrl+Alt+R restoring OBS from the tray. |
@@ -52,207 +167,3 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 | 1.1.1 | 2026-05-25 09:15:27 -07:00 | Added dated docs, setup README, and per-marker custom sound support. |
 | 1.1 | 2026-05-25 | Added logging, tray icon/menu, marker confirmation sound, custom tray icon support, top-level window cycling, and BF6 minimized-state blocking. |
 | 1.0 | 2026-05-25 | Initial global hotkey listener and marker writer. |
-
-## Bindings
-
-| Hotkey | Action | Blocked in BF6? |
-|---|---|---|
-| Ctrl+Alt+R | Open / bring forward OBS | Yes, if BF6 is foreground |
-| Ctrl+Alt+A | Bring BF6 forward if running | No |
-| Ctrl+Alt+X | Open / cycle Chrome windows | Yes, if BF6 is foreground |
-| Ctrl+Alt+Z | Show terminals forward, then hide them backward | Yes, if BF6 is foreground |
-| Ctrl+Alt+D | Open / bring forward Discord, close focused window to tray | Yes, if BF6 is foreground |
-| Ctrl+Alt+Q | Open ChatGPT | Yes, if BF6 is foreground |
-| Ctrl+Alt+O | Toggle audio output (Realtek speakers / HyperX headset) | Yes, if BF6 is foreground |
-| Ctrl+Alt+P | Toggle mic input (LifeCam / HyperX headset) | Yes, if BF6 is foreground |
-
-## Battlefield Blocking
-
-When `bf6.exe` is the foreground window, app/system hotkeys are blocked.
-If BF6 is minimized, closed, or visible in the background but not focused, app/system hotkeys are allowed.
-
-## Terminal Cycle
-
-`Ctrl+Alt+Z` walks through terminal windows like this:
-
-```text
-show 1 -> show 2 -> show 3 -> hide 3 -> hide 2 -> hide 1 -> repeat
-```
-
-## Run Modes
-
-Run Hotkeys as a standalone utility with its own tray icon:
-
-```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
-```
-
-Run Hotkeys as a worker without its own tray icon:
-
-```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
-```
-
-`-NoTray` is intended for an external tray/control-plane process that starts, stops, and monitors Hotkeys as a background worker.
-
-Hotkeys exposes this module contract:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\modular.json
-```
-
-That manifest describes the module name, entry script, launch args, settings path, log path, and monitor hints. Hotkeys owns the hotkey behavior; the external tray owns tray UI and local autostart policy.
-
-## Standalone Tray Menu
-
-If `n8hotkeys.ps1` is run directly without `-NoTray`, it can show its legacy standalone `N8 Hotkeys` tray menu.
-
-Right-click options:
-- Open Hotkey Log
-- Settings
-- Status / About
-- Reload Settings
-- Restart N8 Hotkeys
-- Exit N8 Hotkeys
-
-When `Restart App` is pressed, the custom menu briefly switches to an orange `Restarting` state before the listener relaunches.
-
-The standalone themed Settings panel includes:
-- Open `settings.json`
-- Open Config Folder
-- Open README
-- Open Hotkey Log
-- Reset UI Defaults
-- Current config health and UI sizing summary
-
-Custom menu assets live in:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons\menu
-```
-
-Current wired assets:
-- `n8_icon_tight.png` for the menu header
-- `file_menu.png` for the log row
-- `folder_menu.png` for the app folder row
-- `reading_menu.png` for the README row
-- `settings_menu.png` for settings
-- `check_menu.png` for config health
-- `status_menu.png` for status
-- `ui_reload_menu.png` for reset UI defaults
-- `reload_menu.png` for reload config
-- `restart_menu.png` for restart app
-- `power_menu.png` for exit
-
-Raw/source icon assets are kept in:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons\raw
-```
-
-The older flat copies under `config\icons` are preserved for compatibility, but new menu wiring reads from `config\icons\menu`.
-
-## Settings
-
-Editable settings live at:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\config\settings.json
-```
-
-The running listener watches `config\settings.json`. Saving the file automatically reloads settings in memory. It does not restart the app. In standalone mode, you can also use the tray menu and choose `Reload Settings` / `Reload Config`.
-
-Settings currently cover:
-- Standalone UI diagnostics/defaults only
-
-Asset reload behavior:
-- Changing `config\settings.json` reloads automatically within about one second.
-- Replacing `config\n8hotkeys.ico` needs `Restart N8 Hotkeys` from the tray menu.
-
-## Custom Tray Icon
-
-The tray icon uses:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\config\n8hotkeys.ico
-```
-
-This icon is generated from the current N8 PNG asset and refreshed when `config\n8hotkeys.ico` is replaced.
-
-If that file is missing or invalid, the script falls back to the default Windows app icon.
-
-## Logging
-
-The script writes meaningful events to:
-
-```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
-```
-
-The log rotates at about 1 MB and keeps up to 5 backups.
-
-## Git Notes
-
-This folder is part of the [n8tray-modules](https://github.com/n8watkins/n8tray-modules) repo, named `n8tray` until 2026-11-09.
-It was the separate `n8watkins/n8hotkeys` repo until 2026-11-02.
-Commit scripts, docs, icons, `modular.json`, and `config\settings.example.json`.
-
-Do not commit local machine state:
-- `config\settings.json`
-- `logs\`
-
-## Recording Markers
-
-N8 Hotkeys does not register `Ctrl+Alt+M` or `Ctrl+Alt+,`.
-The recording markers moved to N8 Clips in 1.5.4; N8 Clips is retired, and its code is in the repository's history.
-
-## Audio Devices
-
-Configured in `n8hotkeys.ps1` at the top of the file:
-
-```powershell
-$AudioOutputDevices = @(
-    "Speakers (Realtek(R) Audio)",
-    "Headset Earphone (HyperX Virtual Surround Sound)"
-)
-$AudioInputDevices = @(
-    "Desktop Microphone",
-    "Headset Microphone (HyperX Virtual Surround Sound)"
-)
-```
-
-To find your exact device names, run:
-
-```powershell
-Get-AudioDevice -List
-```
-
-## How to Run
-
-```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
-```
-
-Worker-only run command:
-
-```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
-```
-
-## Memory
-
-The worker is a `powershell.exe` with WinForms loaded, which alone is about 69 MB of private bytes; the script adds the rest.
-To stay small while idle it:
-
-- loads only WinForms and System.Drawing (no WPF);
-- imports `AudioDeviceCmdlets` on the first Ctrl+Alt+O instead of at startup;
-- handles a hotkey when it arrives (a `HotkeyQueued` event) instead of polling a queue 20 times a second, and checks `settings.json` once a second with plain .NET file calls;
-- collects garbage and trims its working set 5 s after startup and 30 s after the last hotkey or settings reload.
-
-Measured on 2026-11-02 (isolated copies, same settings): private bytes about 95 MB before and 87 MB after; working set about 115 MB before and 9-19 MB after.
-The larger options (running the hotkeys inside the N8 Tray process, or a small compiled worker) are compared in `docs\N8HOTKEYS_MEMORY_2026-11.md`.
-
-## Requirements
-
-- `AudioDeviceCmdlets` PowerShell module - auto-installed on the first Ctrl+Alt+O if missing
-- Windows 10/11

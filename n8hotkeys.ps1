@@ -1,46 +1,48 @@
-﻿# ======================================================
+# ======================================================
 # N8 Hotkeys
-# Version: 1.7.1
+# Version: 1.8.0
 # Last Updated: 2026-11-09
 #
 # PURPOSE
-#   Background Windows hotkey utility for stream/game workflow.
-#   Runs as a hidden WinForms listener. Use -NoTray when an external tray/control plane manages it.
+#   Background Windows hotkey worker. Runs as a hidden WinForms listener that
+#   N8 Tray starts, monitors and stops. It has no tray icon or menu of its own.
 # ======================================================
 #
-# HOTKEYS
-#   Ctrl+Alt+R  = OBS cycle: bring forward if not focused, minimize if focused,
-#                 do nothing if not running [blocked if BF6 is foreground]
-#   Ctrl+Alt+A  = Bring BF6 forward if running             [allowed while BF6 is background/minimized]
-#   Ctrl+Alt+X  = Open / cycle Chrome windows              [blocked if BF6 is foreground]
-#   Ctrl+Alt+Z  = Show terminals forward, then hide them backward [blocked if BF6 is foreground]
+# HOTKEYS (all do nothing while BF6 is the foreground window)
+#   Ctrl+Alt+R  = OBS: bring forward if not focused, minimize if focused,
+#                 restore from the tray if hidden; does nothing if OBS is not
+#                 running (OBS is started by you or N8 Commentary, never here)
+#   Ctrl+Alt+X  = Open / cycle Chrome windows
+#   Ctrl+Alt+Z  = Show terminals forward, then hide them backward
 #                 Example: show 1, show 2, show 3, hide 3, hide 2, hide 1.
-#   Ctrl+Alt+D  = Open / bring forward Discord             [blocked if BF6 is foreground]
-#                 Close focused Discord window to tray when possible.
-#   Ctrl+Alt+Q  = Open ChatGPT                             [blocked if BF6 is foreground]
-#   Ctrl+Alt+O  = Toggle audio output device               [blocked if BF6 is foreground]
+#   Ctrl+Alt+D  = Open / bring forward Discord; close the focused window to tray
+#   Ctrl+Alt+Q  = Open ChatGPT
+#   Ctrl+Alt+O  = Switch audio output (AudioDeviceCmdlets, never auto-installed)
 #
-# IMPORTANT PATHS
-#   Scripts folder:      C:\Users\natha\scripts
-#   Hotkeys folder:      C:\Users\natha\scripts\n8tray\n8hotkeys
-#   Config folder:       C:\Users\natha\scripts\n8tray\n8hotkeys\config
-#   Icons folder:        C:\Users\natha\scripts\n8tray\n8hotkeys\config\icons
-#   OBS executable:      C:\Program Files\obs-studio\bin\64bit\obs64.exe
+# FILES
+#   lib\N8Hotkeys.Core.ps1  bindings, audio devices, log and status file
+#   logs\n8hotkeys.log      one line per event, rotated at 1 MB, 5 backups
+#   logs\status.json        each hotkey as registered or failed, the audio
+#                           module's state; read by N8 Tray
 #
-# SETTINGS LOCATION
-#   C:\Users\natha\scripts\n8tray\n8hotkeys\config\settings.json
-#
-# LOG LOCATION
-#   C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
-#
-# TRAY ICON LOCATION
-#   C:\Users\natha\scripts\n8tray\n8hotkeys\config\n8hotkeys.ico
-#   If n8hotkeys.ico is missing, the script falls back to a default app icon.
+# STOP
+#   N8 Tray signals the named event Local\N8Hotkeys_StopRequest; the worker
+#   unregisters its hotkeys, logs "Hotkeys exited (stop requested)" and exits.
 #
 # MANUAL RUN COMMAND
-#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
+#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
 #
 # VERSION NOTES
+#   v1.8.0 - 2026-11-09
+#            Ctrl+Alt+O reads the current output device on every press, so a
+#            device changed elsewhere no longer makes a press do nothing.
+#            AudioDeviceCmdlets is never installed at runtime: a missing
+#            module is logged and shown in the status file. Writes
+#            logs\status.json with each hotkey registered or failed. Stops
+#            gracefully on N8 Tray's named stop event. Ctrl+Alt+R no longer
+#            launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the
+#            unused settings.json and its one-second poll, and the legacy
+#            standalone tray UI with its icons; -NoTray is still accepted.
 #   v1.7.1 - 2026-11-09
 #            The status window no longer says recording markers belong to N8
 #            Clips (retired; it is no longer in the repository).
@@ -150,86 +152,27 @@
 #          top-level window cycling, and BF6 blocking only while BF6 is not minimized.
 #   v1.0 - Initial global hotkey listener and marker writer.
 #
+#
 # ======================================================
 
 param(
+    # Kept for compatibility: N8 Tray and start-n8hotkeys.bat pass it, and the
+    # tray finds the worker by it. The worker never shows a tray icon.
     [switch]$NoTray
 )
 
-# ---- AUDIO DEVICES ----
-# Run: Get-AudioDevice -List  to see your exact device names.
-# Partial matches are fine (e.g. "HyperX" matches "HyperX Cloud II Wireless").
-$AudioOutputDevices = @(
-    "Speakers (Realtek(R) Audio)",
-    "Headset Earphone (HyperX Virtual Surround Sound)"
-)
-
 # ---- PATHS ----
-$ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.7.1"
-$ScriptsRoot = Split-Path -Parent $ScriptRoot
-$ConfigRoot  = Join-Path $ScriptRoot "config"
-$IconRoot    = Join-Path $ConfigRoot "icons"
-$RawIconRoot = Join-Path $IconRoot "raw"
-$MenuIconRoot = Join-Path $IconRoot "menu"
-$LogDir       = Join-Path $ScriptRoot "logs"
-$LogFile      = Join-Path $LogDir "n8hotkeys.log"
-$LogMaxBytes  = 1048576
-$LogBackupCount = 5
-$TrayIconFile = Join-Path $ConfigRoot "n8hotkeys.ico"
-$MenuLogoFile = Join-Path $MenuIconRoot "n8_icon_tight.png"
-$MenuFileIcon = Join-Path $MenuIconRoot "file_menu.png"
-$MenuFolderIcon = Join-Path $MenuIconRoot "folder_menu.png"
-$MenuReadmeIcon = Join-Path $MenuIconRoot "reading_menu.png"
-$MenuSettingsIcon = Join-Path $MenuIconRoot "settings_menu.png"
-$MenuCheckIcon = Join-Path $MenuIconRoot "check_menu.png"
-$MenuStatusIcon = Join-Path $MenuIconRoot "status_menu.png"
-$MenuUiReloadIcon = Join-Path $MenuIconRoot "ui_reload_menu.png"
-$MenuReloadIcon = Join-Path $MenuIconRoot "reload_menu.png"
-$MenuRestartIcon = Join-Path $MenuIconRoot "restart_menu.png"
-$MenuPowerIcon = Join-Path $MenuIconRoot "power_menu.png"
-$ReadmeFile   = Join-Path $ScriptRoot "README.md"
-$SettingsFile = Join-Path $ConfigRoot "settings.json"
+$ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$N8HotkeysVersion = "1.8.0"
+$LogDir = Join-Path $ScriptRoot "logs"
+$LogFile = Join-Path $LogDir "n8hotkeys.log"
+$StatusFile = Join-Path $LogDir "status.json"
+$StopEventName = "Local\N8Hotkeys_StopRequest"
+$BattlefieldProcess = "bf6"
 
-if (!(Test-Path $ConfigRoot)) { New-Item -ItemType Directory -Force -Path $ConfigRoot | Out-Null }
-if (!(Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
-if (!(Test-Path $IconRoot)) { New-Item -ItemType Directory -Force -Path $IconRoot | Out-Null }
-if (!(Test-Path $RawIconRoot)) { New-Item -ItemType Directory -Force -Path $RawIconRoot | Out-Null }
-if (!(Test-Path $MenuIconRoot)) { New-Item -ItemType Directory -Force -Path $MenuIconRoot | Out-Null }
+if (![System.IO.Directory]::Exists($LogDir)) { [void][System.IO.Directory]::CreateDirectory($LogDir) }
 
-function Rotate-Log {
-    try {
-        if (!(Test-Path $LogFile)) { return }
-        $logItem = Get-Item -LiteralPath $LogFile
-        if ($logItem.Length -lt $LogMaxBytes) { return }
-
-        for ($i = $LogBackupCount - 1; $i -ge 1; $i--) {
-            $source = "$LogFile.$i"
-            $target = "$LogFile.$($i + 1)"
-            if (Test-Path $source) { Move-Item -LiteralPath $source -Destination $target -Force }
-        }
-
-        Move-Item -LiteralPath $LogFile -Destination "$LogFile.1" -Force
-    } catch {
-        Write-Warning "Failed to rotate n8hotkeys log: $($_.Exception.Message)"
-    }
-}
-
-function Write-Log {
-    param(
-        [string]$Message,
-        [ValidateSet("INFO", "WARN", "ERROR")]
-        [string]$Level = "INFO"
-    )
-
-    try {
-        Rotate-Log
-        $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
-        Add-Content -Path $LogFile -Value "[$timestamp] [$Level] $Message" -Encoding UTF8
-    } catch {
-        Write-Warning "Failed to write n8hotkeys log: $($_.Exception.Message)"
-    }
-}
+. (Join-Path $ScriptRoot "lib\N8Hotkeys.Core.ps1")
 
 # Single-instance guard: if another N8 Hotkeys worker is already running, exit
 # now so we never collide on the global hotkey registrations (error 1409).
@@ -241,227 +184,33 @@ try {
     $gotLock = $script:N8HotkeysMutex.WaitOne(0)
 } catch [System.Threading.AbandonedMutexException] {
     $gotLock = $true
+    Write-Log "The previous N8 Hotkeys did not exit cleanly (abandoned lock)" "WARN"
 }
 if (-not $gotLock) {
     Write-Log "Another N8 Hotkeys instance is already running; exiting this one." "WARN"
     exit 0
 }
 
-Write-Log "Hotkeys started"
+Write-Log "Hotkeys started (version $N8HotkeysVersion, pid $PID)"
 
-$DefaultSettings = [ordered]@{}
-
-function ConvertTo-Hashtable {
-    param($InputObject)
-
-    if ($null -eq $InputObject) { return $null }
-
-    if ($InputObject -is [System.Collections.IDictionary]) {
-        $result = @{}
-        foreach ($key in $InputObject.Keys) {
-            $result[$key] = ConvertTo-Hashtable $InputObject[$key]
-        }
-        return $result
-    }
-
-    if ($InputObject -is [System.Management.Automation.PSCustomObject]) {
-        $result = @{}
-        foreach ($property in $InputObject.PSObject.Properties) {
-            $result[$property.Name] = ConvertTo-Hashtable $property.Value
-        }
-        return $result
-    }
-
-    if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [string]) {
-        return @($InputObject | ForEach-Object { ConvertTo-Hashtable $_ })
-    }
-
-    return $InputObject
+# Reported at once, without importing the module (that waits for the first
+# Ctrl+Alt+O): a missing module shows in the status file before any press.
+if (Test-N8AudioModuleInstalled) {
+    Set-N8AudioState "available" "Installed; loads on the first Ctrl+Alt+O"
+} else {
+    Set-N8AudioState "missing" "$AudioModuleName is not installed; install it with: Install-Module $AudioModuleName -Scope CurrentUser"
+    Write-Log "Ctrl+Alt+O cannot switch audio: $AudioModuleName is not installed (install it with: Install-Module $AudioModuleName -Scope CurrentUser)" "ERROR"
 }
-
-function Get-SettingValue {
-    param(
-        [hashtable]$Settings,
-        [string[]]$Path,
-        $Default
-    )
-
-    $current = $Settings
-    foreach ($part in $Path) {
-        if ($current -is [hashtable] -and $current.ContainsKey($part)) {
-            $current = $current[$part]
-        } else {
-            return $Default
-        }
-    }
-
-    if ($null -eq $current) { return $Default }
-    return $current
-}
-
-function Get-SettingInt {
-    param(
-        [hashtable]$Settings,
-        [string[]]$Path,
-        [int]$Default,
-        [int]$Minimum,
-        [int]$Maximum,
-        [string]$Name = ($Path -join ".")
-    )
-
-    $rawValue = Get-SettingValue $Settings $Path $Default
-    try {
-        $value = [int]$rawValue
-    } catch {
-        $script:settingsValidationMessages += "$Name was '$rawValue'; using $Default"
-        return $Default
-    }
-
-    if ($value -lt $Minimum) {
-        $script:settingsValidationMessages += "$Name was $value; clamped to $Minimum"
-        return $Minimum
-    }
-    if ($value -gt $Maximum) {
-        $script:settingsValidationMessages += "$Name was $value; clamped to $Maximum"
-        return $Maximum
-    }
-    return $value
-}
-
-function Get-SettingBool {
-    param(
-        [hashtable]$Settings,
-        [string[]]$Path,
-        [bool]$Default,
-        [string]$Name = ($Path -join ".")
-    )
-
-    $rawValue = Get-SettingValue $Settings $Path $Default
-    if ($rawValue -is [bool]) { return $rawValue }
-
-    $textValue = [string]$rawValue
-    if ($textValue -match '^(?i:true|1|yes|on)$') { return $true }
-    if ($textValue -match '^(?i:false|0|no|off)$') { return $false }
-
-    $script:settingsValidationMessages += "$Name was '$rawValue'; using $Default"
-    return $Default
-}
-
-function Resolve-N8Path {
-    param([string]$Path)
-
-    if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
-    return Join-Path $ScriptRoot $Path
-}
-
-function Save-DefaultSettings {
-    if (!(Test-Path $SettingsFile)) {
-        $DefaultSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $SettingsFile -Encoding UTF8
-        Write-Log "Created default settings file: $SettingsFile"
-    }
-}
-
-function Load-N8Settings {
-    try {
-        Save-DefaultSettings
-        $script:settingsValidationMessages = @()
-        $settings = ConvertTo-Hashtable (Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json)
-
-        $script:N8MenuWidth = $DefaultUiSettings.menuWidth
-        $script:N8MenuIconSize = $DefaultUiSettings.menuIconSize
-        $script:N8MenuTextSize = $DefaultUiSettings.menuTextSize
-        $script:N8ShowImages = $DefaultUiSettings.showImages
-        $script:N8UseCustomPaint = $DefaultUiSettings.useCustomPaint
-
-        $script:lastSettingsReload = Get-Date
-        $script:lastSettingsLoadOk = $true
-        if ($script:settingsValidationMessages.Count -gt 0) {
-            $script:lastSettingsLoadMessage = "OK with validation: $($script:settingsValidationMessages -join '; ')"
-            foreach ($validationMessage in $script:settingsValidationMessages) {
-                Write-Log "Settings validation: $validationMessage" "WARN"
-            }
-        } else {
-            $script:lastSettingsLoadMessage = "OK"
-        }
-        Write-Log "Settings loaded"
-    } catch {
-        $script:lastSettingsLoadOk = $false
-        $script:lastSettingsLoadMessage = $_.Exception.Message
-        Write-Log "Failed to load settings: $($_.Exception.Message)" "ERROR"
-        throw
-    }
-}
-
-function Reload-N8Settings {
-    param([string]$Reason = "manual")
-
-    try {
-        Load-N8Settings
-        if (Test-Path $SettingsFile) {
-            $script:lastSettingsWriteTime = (Get-Item -LiteralPath $SettingsFile).LastWriteTimeUtc
-        }
-        $script:lastSettingsReload = Get-Date
-        Reset-N8CustomTrayMenu
-        Write-Log "Settings reloaded: reason=$Reason"
-    } catch {
-        Write-Log "Settings reload failed: reason=$Reason error=$($_.Exception.Message)" "ERROR"
-    }
-}
-
-Load-N8Settings
-
-# ---- SETTINGS ----
-$BattlefieldProcess   = "bf6"
-$OBSExe               = "C:\Program Files\obs-studio\bin\64bit\obs64.exe"
-$OBSWorkingDir        = "C:\Program Files\obs-studio\bin\64bit"
-
-# ---- AudioDeviceCmdlets (loaded on first use) ----
-# Only Ctrl+Alt+O needs it, so it is imported then, not at startup: scanning
-# every module folder (Get-Module -ListAvailable) and importing it cost a few
-# MB for a hotkey that may never be pressed. Installed if it is missing.
-$script:audioModuleReady = $false
-function Import-N8AudioModule {
-    if ($script:audioModuleReady) { return $true }
-    try {
-        Import-Module AudioDeviceCmdlets -ErrorAction Stop
-    } catch {
-        try {
-            Write-Log "Installing AudioDeviceCmdlets module"
-            Install-Module -Name AudioDeviceCmdlets -Force -Scope CurrentUser -ErrorAction Stop
-            Import-Module AudioDeviceCmdlets -ErrorAction Stop
-        } catch {
-            Write-Log "Failed to import AudioDeviceCmdlets: $($_.Exception.Message)" "ERROR"
-            return $false
-        }
-    }
-    $script:audioModuleReady = $true
-    return $true
-}
+Write-N8HotkeysStatus
 
 # ---- ASSEMBLIES ----
 # WinForms and System.Drawing only: nothing here uses WPF (PresentationCore).
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-# ---- HOTKEY IDs ----
-$HK_OBS           = 1
-$HK_CHROME        = 2
-$HK_UBUNTU        = 3
-$HK_DISCORD       = 4
-$HK_CHATGPT       = 5
-$HK_AUDIO_OUT     = 6
-$HK_BF6           = 7
-
-# ---- MODIFIER / VIRTUAL KEY CONSTANTS ----
 $MOD_CTRL_ALT = [uint32]0x0003
 $MOD_NOREPEAT = [uint32]0x4000
-$VK_R         = [uint32]0x52
-$VK_A         = [uint32]0x41
-$VK_X         = [uint32]0x58
-$VK_Z         = [uint32]0x5A
-$VK_D         = [uint32]0x44
-$VK_Q         = [uint32]0x51
-$VK_O         = [uint32]0x4F
+
 # ---- WIN API + HIDDEN FORM ----
 Add-Type @"
 using System;
@@ -471,6 +220,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 public class HotkeyForm : Form {
@@ -501,6 +251,11 @@ public class HotkeyForm : Form {
     // the queue right away instead of polling it.
     public event EventHandler HotkeyQueued;
 
+    // Set when N8 Tray asked for a graceful stop through the named event.
+    public volatile bool StopRequested;
+    private EventWaitHandle stopEvent;
+    private RegisteredWaitHandle stopWait;
+
     public HotkeyForm() {
         this.Text            = "N8HotkeyListener";
         this.ShowInTaskbar   = false;
@@ -508,6 +263,25 @@ public class HotkeyForm : Form {
         this.Opacity         = 0;
         this.Location        = new Point(-32000, -32000);
         this.Size            = new Size(1, 1);
+    }
+
+    // Waits on a thread-pool thread for the named event, then closes the form
+    // on the UI thread, so FormClosing unregisters the hotkeys and logs why.
+    public void ListenForStop(string eventName) {
+        stopEvent = new EventWaitHandle(false, EventResetMode.ManualReset, eventName);
+        stopEvent.Reset();
+        stopWait = ThreadPool.RegisterWaitForSingleObject(stopEvent, delegate(object state, bool timedOut) {
+            StopRequested = true;
+            try { this.BeginInvoke(new MethodInvoker(this.Close)); } catch (InvalidOperationException) { }
+        }, null, -1, true);
+    }
+
+    protected override void Dispose(bool disposing) {
+        if (disposing) {
+            if (stopWait != null) { stopWait.Unregister(null); stopWait = null; }
+            if (stopEvent != null) { stopEvent.Dispose(); stopEvent = null; }
+        }
+        base.Dispose(disposing);
     }
 
     protected override void WndProc(ref Message m) {
@@ -583,869 +357,12 @@ public class HotkeyForm : Form {
 "@ -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core
 
 # ---- STATE ----
-$script:audioOutputIndex = 0
 $script:windowCycles = @{}
 $script:terminalCycleDirection = "show"
 $script:terminalCycleIndex = 0
 $script:terminalLastHandle = [int64]0
-$script:lastSettingsReload = if ($script:lastSettingsReload) { $script:lastSettingsReload } else { [datetime]::MinValue }
-$script:lastSettingsLoadOk = if ($null -ne $script:lastSettingsLoadOk) { $script:lastSettingsLoadOk } else { $false }
-$script:lastSettingsLoadMessage = if ($script:lastSettingsLoadMessage) { $script:lastSettingsLoadMessage } else { "Not loaded yet" }
-$script:lastSettingsWriteTime = if (Test-Path $SettingsFile) { (Get-Item -LiteralPath $SettingsFile).LastWriteTimeUtc } else { [datetime]::MinValue }
-$script:customTrayMenu = $null
-$script:customTrayStatusDot = $null
-$script:customTrayStatusLabel = $null
 
-# ---- INITIALIZE AUDIO STATE FROM CURRENT DEFAULT DEVICES ----
-# This ensures the first button press always switches to the OTHER device.
-# Runs on the first Ctrl+Alt+O, so it reads the device current at that time.
-$script:audioStateReady = $false
-function Initialize-AudioState {
-    $script:audioStateReady = $true
-    try {
-        $currentOut = Get-AudioDevice -Playback
-        for ($i = 0; $i -lt $AudioOutputDevices.Count; $i++) {
-            if ($currentOut.Name -eq $AudioOutputDevices[$i] -or $currentOut.Name -like "*$($AudioOutputDevices[$i])*") {
-                $script:audioOutputIndex = $i
-                break
-            }
-        }
-    } catch {
-        Write-Log "Failed to initialize playback audio state: $($_.Exception.Message)" "ERROR"
-    }
-}
-
-# ---- HELPERS ----
-
-function Open-N8Path {
-    param([string]$Path)
-
-    try {
-        if (!(Test-Path $Path)) {
-            New-Item -ItemType Directory -Force -Path $Path | Out-Null
-        }
-        Start-Process $Path
-        Write-Log "Opened path: $Path"
-    } catch {
-        Write-Log "Failed to open path '$Path': $($_.Exception.Message)" "ERROR"
-    }
-}
-
-function Open-N8File {
-    param([string]$Path)
-
-    try {
-        if (!(Test-Path $Path)) {
-            New-Item -ItemType File -Force -Path $Path | Out-Null
-        }
-        Start-Process $Path
-        Write-Log "Opened file: $Path"
-    } catch {
-        Write-Log "Failed to open file '$Path': $($_.Exception.Message)" "ERROR"
-    }
-}
-
-function Open-N8Editor {
-    param([string]$Path)
-
-    $codeCommand = Get-Command code -ErrorAction SilentlyContinue
-    if ($codeCommand) {
-        Start-Process $codeCommand.Source -ArgumentList "`"$Path`""
-        Write-Log "Opened file in VS Code: $Path"
-        return
-    }
-
-    Start-Process notepad.exe -ArgumentList "`"$Path`""
-    Write-Log "Opened file in Notepad fallback: $Path"
-}
-
-function Open-N8Readme {
-    try {
-        Start-Process notepad.exe -ArgumentList "`"$ReadmeFile`""
-        Write-Log "Opened README in Notepad: $ReadmeFile"
-    } catch {
-        Write-Log "Failed to open README in Notepad '$ReadmeFile': $($_.Exception.Message)" "ERROR"
-    }
-}
-
-function Open-N8Settings {
-    try {
-        Save-DefaultSettings
-        Open-N8Editor $SettingsFile
-    } catch {
-        Write-Log "Failed to open settings in Notepad '$SettingsFile': $($_.Exception.Message)" "ERROR"
-    }
-}
-
-$DefaultUiSettings = [ordered]@{
-    menuWidth = 210
-    menuIconSize = 16
-    menuTextSize = 10
-    showImages = $true
-    useCustomPaint = $true
-}
-
-function Reset-N8UiDefaults {
-    try {
-        $script:N8MenuWidth = $DefaultUiSettings.menuWidth
-        $script:N8MenuIconSize = $DefaultUiSettings.menuIconSize
-        $script:N8MenuTextSize = $DefaultUiSettings.menuTextSize
-        $script:N8ShowImages = $DefaultUiSettings.showImages
-        $script:N8UseCustomPaint = $DefaultUiSettings.useCustomPaint
-        Reset-N8CustomTrayMenu
-        Write-Log "Standalone UI defaults reset in memory"
-    } catch {
-        Write-Log "Failed to reset UI settings: $($_.Exception.Message)" "ERROR"
-    }
-}
-
-function Show-N8Status {
-    $lastLoaded = if ($script:lastSettingsReload -and $script:lastSettingsReload -ne [datetime]::MinValue) {
-        $script:lastSettingsReload.ToString("yyyy-MM-dd HH:mm:ss")
-    } else {
-        "Never"
-    }
-    $settingsState = if ($script:lastSettingsLoadOk) { "OK" } else { "ERROR" }
-    $statusColor = if ($script:lastSettingsLoadOk) { [System.Drawing.Color]::FromArgb(85, 220, 156) } else { [System.Drawing.Color]::FromArgb(255, 86, 101) }
-
-    Write-Log "Status/About opened"
-
-    $statusForm = New-Object System.Windows.Forms.Form
-    $statusForm.Text = "N8 Hotkeys Status"
-    $statusForm.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-    $statusForm.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-    $statusForm.ShowInTaskbar = $false
-    $statusForm.TopMost = $true
-    $statusForm.Width = 520
-    $statusForm.Height = 520
-    $statusForm.BackColor = [System.Drawing.Color]::FromArgb(11, 17, 31)
-    Enable-N8DoubleBuffer $statusForm
-    Set-N8RoundedRegion $statusForm 18
-
-    if ($script:N8UseCustomPaint) {
-        $statusForm.Add_Paint({
-            param($src, $evtArgs)
-            $graphics = $evtArgs.Graphics
-            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
-            $path = New-N8RoundedRectanglePath $bounds 18
-            $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-                $bounds,
-                [System.Drawing.Color]::FromArgb(16, 26, 48),
-                [System.Drawing.Color]::FromArgb(5, 10, 22),
-                [System.Drawing.Drawing2D.LinearGradientMode]::ForwardDiagonal
-            )
-            $graphics.FillPath($brush, $path)
-            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, 52, 139, 255)), 1.6
-            $graphics.DrawPath($pen, $path)
-            $pen.Dispose()
-            $brush.Dispose()
-            $path.Dispose()
-        })
-    }
-
-    $logo = New-N8PictureBox $MenuLogoFile 18 18 36
-    if ($logo) {
-        Set-N8RoundedRegion $logo 10
-        $statusForm.Controls.Add($logo)
-    }
-
-    $title = New-Object System.Windows.Forms.Label
-    $title.Text = "N8 Status"
-    $title.Left = if ($logo) { 66 } else { 18 }
-    $title.Top = 16
-    $title.Width = 260
-    $title.Height = 28
-    $title.ForeColor = [System.Drawing.Color]::White
-    $title.BackColor = [System.Drawing.Color]::Transparent
-    $title.Font = New-Object System.Drawing.Font("Segoe UI", 14, [System.Drawing.FontStyle]::Bold)
-    $statusForm.Controls.Add($title)
-
-    $stateDot = New-Object System.Windows.Forms.Panel
-    $stateDot.Left = $title.Left + 1
-    $stateDot.Top = 50
-    $stateDot.Width = 8
-    $stateDot.Height = 8
-    $stateDot.BackColor = $statusColor
-    Set-N8RoundedRegion $stateDot 4
-    $statusForm.Controls.Add($stateDot)
-
-    $stateLabel = New-Object System.Windows.Forms.Label
-    $stateLabel.Text = "Settings $settingsState"
-    $stateLabel.Left = $stateDot.Left + 14
-    $stateLabel.Top = 44
-    $stateLabel.Width = 190
-    $stateLabel.Height = 20
-    $stateLabel.ForeColor = $statusColor
-    $stateLabel.BackColor = [System.Drawing.Color]::Transparent
-    $stateLabel.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 10, [System.Drawing.FontStyle]::Bold)
-    $statusForm.Controls.Add($stateLabel)
-
-    $cornerClose = New-Object System.Windows.Forms.Label
-    $cornerClose.Text = "X"
-    $cornerClose.Left = $statusForm.Width - 42
-    $cornerClose.Top = 14
-    $cornerClose.Width = 24
-    $cornerClose.Height = 24
-    $cornerClose.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-    $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(190, 202, 220)
-    $cornerClose.BackColor = [System.Drawing.Color]::Transparent
-    $cornerClose.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 10, [System.Drawing.FontStyle]::Bold)
-    $cornerClose.Cursor = [System.Windows.Forms.Cursors]::Hand
-    $cornerClose.Add_MouseEnter({ $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(255, 86, 101) })
-    $cornerClose.Add_MouseLeave({ $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(190, 202, 220) })
-    $cornerClose.Add_Click({ $statusForm.Close() })
-    $statusForm.Controls.Add($cornerClose)
-
-    $statusText = @"
-Version: $N8HotkeysVersion
-Log: $LogFile
-Settings: $SettingsFile
-Config: $ConfigRoot
-
-BF6 detection mode:
-Mode: foreground-window detection
-App/system hotkeys: blocked while BF6 is foreground
-
-Settings load:
-Last loaded: $lastLoaded
-Result: $settingsState
-Message: $($script:lastSettingsLoadMessage)
-
-Current UI:
-Menu width: $script:N8MenuWidth
-Icon size: $script:N8MenuIconSize
-Text size: $script:N8MenuTextSize
-Show images: $script:N8ShowImages
-Custom paint: $script:N8UseCustomPaint
-
-"@
-
-    $body = New-Object System.Windows.Forms.Label
-    $body.Left = 18
-    $body.Top = 78
-    $body.Width = $statusForm.Width - 36
-    $body.Height = 360
-    $body.Text = $statusText
-    $body.ForeColor = [System.Drawing.Color]::FromArgb(228, 234, 244)
-    $body.BackColor = [System.Drawing.Color]::Transparent
-    $body.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
-    $statusForm.Controls.Add($body)
-
-    $closeButton = New-Object System.Windows.Forms.Button
-    $closeButton.Text = "Close"
-    $closeButton.Left = $statusForm.Width - 102
-    $closeButton.Top = 472
-    $closeButton.Width = 78
-    $closeButton.Height = 28
-    $closeButton.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-    $closeButton.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(72, 166, 255)
-    $closeButton.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(42, 62, 96)
-    $closeButton.BackColor = [System.Drawing.Color]::FromArgb(22, 34, 58)
-    $closeButton.ForeColor = [System.Drawing.Color]::White
-    $closeButton.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9, [System.Drawing.FontStyle]::Bold)
-    $closeButton.Add_Click({ $statusForm.Close() })
-    $statusForm.Controls.Add($closeButton)
-
-    $statusForm.Add_FormClosed({
-        param($src, $evtArgs)
-        foreach ($control in $src.Controls) {
-            if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
-                $control.Image.Dispose()
-                $control.Image = $null
-            }
-        }
-    })
-
-    $statusForm.ShowDialog() | Out-Null
-}
-
-function Show-N8SettingsPanel {
-    $lastLoaded = if ($script:lastSettingsReload -and $script:lastSettingsReload -ne [datetime]::MinValue) {
-        $script:lastSettingsReload.ToString("yyyy-MM-dd HH:mm:ss")
-    } else {
-        "Never"
-    }
-    $settingsState = if ($script:lastSettingsLoadOk) { "Config healthy" } else { "Config error" }
-    $statusColor = if ($script:lastSettingsLoadOk) { [System.Drawing.Color]::FromArgb(85, 220, 156) } else { [System.Drawing.Color]::FromArgb(255, 86, 101) }
-
-    Write-Log "Settings panel opened"
-
-    $settingsForm = New-Object System.Windows.Forms.Form
-    $settingsForm.Text = "N8 Hotkeys Settings"
-    $settingsForm.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-    $settingsForm.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-    $settingsForm.ShowInTaskbar = $false
-    $settingsForm.TopMost = $true
-    $settingsForm.Width = 430
-    $settingsForm.Height = 456
-    $settingsForm.BackColor = [System.Drawing.Color]::FromArgb(11, 17, 31)
-    Enable-N8DoubleBuffer $settingsForm
-    Set-N8RoundedRegion $settingsForm 18
-    $settingsForm.SuspendLayout()
-
-    if ($script:N8UseCustomPaint) {
-        $settingsForm.Add_Paint({
-            param($src, $evtArgs)
-            $graphics = $evtArgs.Graphics
-            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
-            $path = New-N8RoundedRectanglePath $bounds 18
-            $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-                $bounds,
-                [System.Drawing.Color]::FromArgb(16, 26, 48),
-                [System.Drawing.Color]::FromArgb(5, 10, 22),
-                [System.Drawing.Drawing2D.LinearGradientMode]::ForwardDiagonal
-            )
-            $graphics.FillPath($brush, $path)
-            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, 52, 139, 255)), 1.6
-            $graphics.DrawPath($pen, $path)
-            $pen.Dispose()
-            $brush.Dispose()
-            $path.Dispose()
-        })
-    }
-
-    $logo = New-N8PictureBox $MenuLogoFile 18 18 36
-    if ($logo) {
-        Set-N8RoundedRegion $logo 10
-        $settingsForm.Controls.Add($logo)
-    }
-
-    $title = New-Object System.Windows.Forms.Label
-    $title.Text = "Settings"
-    $title.Left = if ($logo) { 66 } else { 18 }
-    $title.Top = 16
-    $title.Width = 220
-    $title.Height = 28
-    $title.ForeColor = [System.Drawing.Color]::White
-    $title.BackColor = [System.Drawing.Color]::Transparent
-    $title.Font = New-Object System.Drawing.Font("Segoe UI", 14, [System.Drawing.FontStyle]::Bold)
-    $settingsForm.Controls.Add($title)
-
-    $cornerClose = New-Object System.Windows.Forms.Label
-    $cornerClose.Text = "X"
-    $cornerClose.Left = $settingsForm.Width - 42
-    $cornerClose.Top = 14
-    $cornerClose.Width = 24
-    $cornerClose.Height = 24
-    $cornerClose.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-    $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(190, 202, 220)
-    $cornerClose.BackColor = [System.Drawing.Color]::Transparent
-    $cornerClose.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 10, [System.Drawing.FontStyle]::Bold)
-    $cornerClose.Cursor = [System.Windows.Forms.Cursors]::Hand
-    $cornerClose.Add_MouseEnter({ $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(255, 86, 101) })
-    $cornerClose.Add_MouseLeave({ $cornerClose.ForeColor = [System.Drawing.Color]::FromArgb(190, 202, 220) })
-    $cornerClose.Add_Click({ $settingsForm.Close() })
-    $settingsForm.Controls.Add($cornerClose)
-
-    $healthIcon = New-N8PictureBox $MenuStatusIcon ($title.Left + 1) 49 12
-    if ($healthIcon) { $settingsForm.Controls.Add($healthIcon) }
-
-    $health = New-Object System.Windows.Forms.Label
-    $health.Text = "$settingsState - loaded $lastLoaded"
-    $health.Left = $title.Left + 18
-    $health.Top = 44
-    $health.Width = $settingsForm.Width - $health.Left - 24
-    $health.Height = 20
-    $health.ForeColor = $statusColor
-    $health.BackColor = [System.Drawing.Color]::Transparent
-    $health.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9, [System.Drawing.FontStyle]::Bold)
-    $settingsForm.Controls.Add($health)
-
-    Add-N8Separator -MenuForm $settingsForm -Top 76 -WidthOverride ($settingsForm.Width - 36) -LeftOverride 18
-
-    $actionWidth = $settingsForm.Width - 36
-    New-N8MenuRow -MenuForm $settingsForm -Text "Open settings.json" -Top 90 -Action { Open-N8Settings } -IconPath $MenuSettingsIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-    New-N8MenuRow -MenuForm $settingsForm -Text "Open Config Folder" -Top 124 -Action { Open-N8Path $ConfigRoot } -IconPath $MenuFolderIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-    New-N8MenuRow -MenuForm $settingsForm -Text "Open README" -Top 158 -Action { Open-N8Readme } -IconPath $MenuReadmeIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-    New-N8MenuRow -MenuForm $settingsForm -Text "Open Hotkey Log" -Top 192 -Action { Open-N8File $LogFile } -IconPath $MenuFileIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-
-    Add-N8Separator -MenuForm $settingsForm -Top 236 -WidthOverride ($settingsForm.Width - 36) -LeftOverride 18
-
-    New-N8MenuRow -MenuForm $settingsForm -Text "Reset UI Defaults" -Top 250 -Action { Reset-N8UiDefaults } -IconPath $MenuUiReloadIcon -KeepOpen $true -RowWidth $actionWidth -RowLeft 18
-
-    $summary = New-Object System.Windows.Forms.Label
-    $summary.Text = "Menu $script:N8MenuWidth / $script:N8MenuIconSize / $script:N8MenuTextSize  |  Images $script:N8ShowImages  |  Paint $script:N8UseCustomPaint"
-    $summary.Left = 22
-    $summary.Top = 366
-    $summary.Width = $settingsForm.Width - 44
-    $summary.Height = 22
-    $summary.ForeColor = [System.Drawing.Color]::FromArgb(155, 172, 198)
-    $summary.BackColor = [System.Drawing.Color]::Transparent
-    $summary.Font = New-Object System.Drawing.Font("Segoe UI", 8.5, [System.Drawing.FontStyle]::Regular)
-    $settingsForm.Controls.Add($summary)
-
-    $closeButton = New-Object System.Windows.Forms.Button
-    $closeButton.Text = "Close"
-    $closeButton.Left = $settingsForm.Width - 102
-    $closeButton.Top = 410
-    $closeButton.Width = 78
-    $closeButton.Height = 28
-    $closeButton.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-    $closeButton.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(72, 166, 255)
-    $closeButton.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(42, 62, 96)
-    $closeButton.BackColor = [System.Drawing.Color]::FromArgb(22, 34, 58)
-    $closeButton.ForeColor = [System.Drawing.Color]::White
-    $closeButton.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9, [System.Drawing.FontStyle]::Bold)
-    $closeButton.Add_Click({ $settingsForm.Close() })
-    $settingsForm.Controls.Add($closeButton)
-
-    $settingsForm.Add_FormClosed({
-        param($src, $evtArgs)
-        $stack = New-Object System.Collections.Stack
-        foreach ($control in $src.Controls) { $stack.Push($control) }
-        while ($stack.Count -gt 0) {
-            $control = $stack.Pop()
-            if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
-                $control.Image.Dispose()
-                $control.Image = $null
-            }
-            foreach ($child in $control.Controls) {
-                $stack.Push($child)
-            }
-        }
-    })
-
-    $settingsForm.ResumeLayout($false)
-    $settingsForm.ShowDialog() | Out-Null
-}
-
-function Restart-N8Hotkeys {
-    try {
-        $scriptPath = Join-Path $ScriptRoot "n8hotkeys.ps1"
-        $escapedScriptPath = $scriptPath.Replace("'", "''")
-        $escapedLogPath = $LogFile.Replace("'", "''")
-        $restartCommand = @"
-Start-Sleep -Milliseconds 800
-`$scriptPath = '$escapedScriptPath'
-`$logPath = '$escapedLogPath'
-`$started = Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',`$scriptPath) -PassThru
-Start-Sleep -Seconds 2
-`$escaped = [regex]::Escape(`$scriptPath)
-`$running = Get-CimInstance Win32_Process | Where-Object { `$_.Name -like 'powershell*' -and `$_.ProcessId -eq `$started.Id -and `$_.CommandLine -match `$escaped }
-`$stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'
-if (`$running) {
-    Add-Content -LiteralPath `$logPath -Value "[`$stamp] [INFO] Restart handoff verified: pid=`$(`$started.Id)" -Encoding UTF8
-} else {
-    Add-Content -LiteralPath `$logPath -Value "[`$stamp] [ERROR] Restart handoff could not verify new listener: pid=`$(`$started.Id)" -Encoding UTF8
-}
-"@
-        Write-Log "Restart requested from tray menu"
-        Start-Process powershell -WindowStyle Hidden -ArgumentList @(
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            $restartCommand
-        )
-        $form.Close()
-    } catch {
-        Write-Log "Failed to restart N8 Hotkeys: $($_.Exception.Message)" "ERROR"
-    }
-}
-
-function New-N8RoundedRectanglePath {
-    param(
-        [System.Drawing.Rectangle]$Bounds,
-        [int]$Radius
-    )
-
-    $diameter = $Radius * 2
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $path.AddArc($Bounds.Left, $Bounds.Top, $diameter, $diameter, 180, 90)
-    $path.AddArc($Bounds.Right - $diameter, $Bounds.Top, $diameter, $diameter, 270, 90)
-    $path.AddArc($Bounds.Right - $diameter, $Bounds.Bottom - $diameter, $diameter, $diameter, 0, 90)
-    $path.AddArc($Bounds.Left, $Bounds.Bottom - $diameter, $diameter, $diameter, 90, 90)
-    $path.CloseFigure()
-    return $path
-}
-
-function Set-N8RoundedRegion {
-    param(
-        [System.Windows.Forms.Control]$Control,
-        [int]$Radius
-    )
-
-    $bounds = New-Object System.Drawing.Rectangle 0, 0, $Control.Width, $Control.Height
-    $path = New-N8RoundedRectanglePath $bounds $Radius
-    $Control.Region = New-Object System.Drawing.Region $path
-    $path.Dispose()
-}
-
-function Enable-N8DoubleBuffer {
-    param([System.Windows.Forms.Control]$Control)
-
-    try {
-        $property = [System.Windows.Forms.Control].GetProperty(
-            "DoubleBuffered",
-            [System.Reflection.BindingFlags] "NonPublic, Instance"
-        )
-        $property.SetValue($Control, $true, $null)
-    } catch {
-        Write-Log "Failed to enable double buffering: $($_.Exception.Message)" "WARN"
-    }
-}
-
-function Get-N8MenuImage {
-    param([string]$Path)
-
-    if (!(Test-Path $Path)) { return $null }
-
-    try {
-        $source = [System.Drawing.Image]::FromFile($Path)
-        $copy = New-Object System.Drawing.Bitmap $source
-        $source.Dispose()
-        return $copy
-    } catch {
-        Write-Log "Failed to load menu image '$Path': $($_.Exception.Message)" "ERROR"
-        return $null
-    }
-}
-
-function New-N8PictureBox {
-    param(
-        [string]$Path,
-        [int]$Left,
-        [int]$Top,
-        [int]$Size
-    )
-
-    if ($script:N8ShowImages -eq $false) { return $null }
-
-    $image = Get-N8MenuImage $Path
-    if (!$image) { return $null }
-
-    $box = New-Object System.Windows.Forms.PictureBox
-    $box.Left = $Left
-    $box.Top = $Top
-    $box.Width = $Size
-    $box.Height = $Size
-    $box.BackColor = [System.Drawing.Color]::Transparent
-    $box.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-    $box.Image = $image
-    return $box
-}
-
-function Set-N8CustomTrayStatus {
-    param(
-        [string]$Text,
-        [System.Drawing.Color]$Color
-    )
-
-    if ($script:customTrayStatusDot -and -not $script:customTrayStatusDot.IsDisposed) {
-        $script:customTrayStatusDot.BackColor = $Color
-        $script:customTrayStatusDot.Invalidate()
-    }
-    if ($script:customTrayStatusLabel -and -not $script:customTrayStatusLabel.IsDisposed) {
-        $script:customTrayStatusLabel.Text = $Text
-        $script:customTrayStatusLabel.ForeColor = $Color
-        $script:customTrayStatusLabel.Invalidate()
-    }
-    if ($script:customTrayMenu -and -not $script:customTrayMenu.IsDisposed) {
-        $script:customTrayMenu.Refresh()
-    }
-}
-
-function New-N8MenuRow {
-    param(
-        [System.Windows.Forms.Form]$MenuForm,
-        [string]$Text,
-        [int]$Top,
-        [scriptblock]$Action,
-        [System.Drawing.Color]$TextColor = [System.Drawing.Color]::FromArgb(242, 244, 248),
-        [string]$IconPath = $null,
-        [bool]$KeepOpen = $false,
-        [int]$RowWidth = 0,
-        [int]$RowLeft = 12
-    )
-
-    $effectiveWidth = if ($RowWidth -gt 0) { $RowWidth } else { $script:N8MenuWidth - 24 }
-
-    $panel = New-Object System.Windows.Forms.Panel
-    $panel.Left = $RowLeft
-    $panel.Top = $Top
-    $panel.Width = $effectiveWidth
-    $panel.Height = 32
-    $panel.BackColor = [System.Drawing.Color]::Transparent
-    $panel.Cursor = [System.Windows.Forms.Cursors]::Hand
-    Enable-N8DoubleBuffer $panel
-    Set-N8RoundedRegion $panel 9
-
-    $icon = $null
-    if ($IconPath) {
-        $iconTop = [int](($panel.Height - $script:N8MenuIconSize) / 2)
-        $icon = New-N8PictureBox $IconPath 10 $iconTop $script:N8MenuIconSize
-        if ($icon) {
-            $icon.Cursor = [System.Windows.Forms.Cursors]::Hand
-            $panel.Controls.Add($icon)
-        }
-    }
-
-    $label = New-Object System.Windows.Forms.Label
-    $label.Text = $Text
-    $label.Left = if ($icon) { 28 + $script:N8MenuIconSize } else { 10 }
-    $label.Top = 6
-    $label.Width = $panel.Width - $label.Left - 10
-    $label.Height = 22
-    $label.ForeColor = $TextColor
-    $label.BackColor = [System.Drawing.Color]::Transparent
-    $label.Font = New-Object System.Drawing.Font("Segoe UI Semibold", $script:N8MenuTextSize, [System.Drawing.FontStyle]::Bold)
-    $label.Cursor = [System.Windows.Forms.Cursors]::Hand
-
-    $enter = {
-        param($src, $evtArgs)
-        $row = if ($src -is [System.Windows.Forms.Label] -or $src -is [System.Windows.Forms.PictureBox]) { $src.Parent } else { $src }
-        $row.BackColor = [System.Drawing.Color]::FromArgb(48, 68, 102)
-    }
-    $leave = {
-        param($src, $evtArgs)
-        $row = if ($src -is [System.Windows.Forms.Label] -or $src -is [System.Windows.Forms.PictureBox]) { $src.Parent } else { $src }
-        if (!$row.ClientRectangle.Contains($row.PointToClient([System.Windows.Forms.Cursor]::Position))) {
-            $row.BackColor = [System.Drawing.Color]::Transparent
-        }
-    }
-    $owner = $MenuForm
-    $rowAction = $Action.GetNewClosure()
-    $click = {
-        param($src, $evtArgs)
-        if (!$KeepOpen) {
-            if ($owner -eq $script:customTrayMenu) {
-                Hide-N8CustomTrayMenu
-            } else {
-                $owner.Hide()
-            }
-        }
-        & $rowAction
-    }.GetNewClosure()
-
-    $panel.Add_MouseEnter($enter)
-    $panel.Add_MouseLeave($leave)
-    $panel.Add_Click($click)
-    $label.Add_MouseEnter($enter)
-    $label.Add_MouseLeave($leave)
-    $label.Add_Click($click)
-    if ($icon) {
-        $icon.Add_MouseEnter($enter)
-        $icon.Add_MouseLeave($leave)
-        $icon.Add_Click($click)
-    }
-
-    $panel.Controls.Add($label)
-    $MenuForm.Controls.Add($panel)
-}
-
-function Add-N8Separator {
-    param(
-        [System.Windows.Forms.Form]$MenuForm,
-        [int]$Top,
-        [int]$WidthOverride = 0,
-        [int]$LeftOverride = 14
-    )
-
-    $line = New-Object System.Windows.Forms.Panel
-    $line.Left = $LeftOverride
-    $line.Top = $Top
-    $line.Width = if ($WidthOverride -gt 0) { $WidthOverride } else { $script:N8MenuWidth - 28 }
-    $line.Height = 1
-    $line.BackColor = [System.Drawing.Color]::FromArgb(50, 64, 88)
-    $MenuForm.Controls.Add($line)
-}
-
-function Set-N8CustomTrayMenuLocation {
-    param([System.Windows.Forms.Form]$MenuForm)
-
-    $cursor = [System.Windows.Forms.Cursor]::Position
-    $screen = [System.Windows.Forms.Screen]::FromPoint($cursor).WorkingArea
-    $left = [Math]::Min([Math]::Max($cursor.X - $MenuForm.Width + 16, $screen.Left), $screen.Right - $MenuForm.Width)
-    $top = [Math]::Min([Math]::Max($cursor.Y - $MenuForm.Height + 16, $screen.Top), $screen.Bottom - $MenuForm.Height)
-    $MenuForm.Location = New-Object System.Drawing.Point($left, $top)
-}
-
-function Hide-N8FormOffscreen {
-    param([System.Windows.Forms.Form]$MenuForm)
-
-    $MenuForm.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-    $MenuForm.Location = New-Object System.Drawing.Point -32000, -32000
-}
-
-function Hide-N8CustomTrayMenu {
-    if ($script:customTrayMenu -and -not $script:customTrayMenu.IsDisposed) {
-        Hide-N8FormOffscreen $script:customTrayMenu
-    }
-}
-
-function Show-N8FormWhenPaintReady {
-    param([System.Windows.Forms.Form]$MenuForm)
-
-    $handler = $null
-    $handler = {
-        param($src, $evtArgs)
-        $src.Remove_Shown($handler)
-        $src.BeginInvoke([System.Action]{
-            Set-N8CustomTrayMenuLocation $src
-            $src.Activate()
-        }) | Out-Null
-    }.GetNewClosure()
-
-    Hide-N8FormOffscreen $MenuForm
-    $MenuForm.Add_Shown($handler)
-    $MenuForm.Show()
-}
-
-function Reset-N8CustomTrayMenu {
-    if ($script:customTrayMenu -and -not $script:customTrayMenu.IsDisposed) {
-        $script:customTrayMenu.Close()
-    }
-    $script:customTrayMenu = $null
-    $script:customTrayStatusDot = $null
-    $script:customTrayStatusLabel = $null
-}
-
-function Show-N8CustomTrayMenu {
-    if ($script:customTrayMenu -and -not $script:customTrayMenu.IsDisposed) {
-        Set-N8CustomTrayMenuLocation $script:customTrayMenu
-        if (-not $script:customTrayMenu.Visible) { $script:customTrayMenu.Show() }
-        $script:customTrayMenu.Activate()
-        return
-    }
-
-    $menu = New-Object System.Windows.Forms.Form
-    $script:customTrayMenu = $menu
-    $menu.Text = "N8 Hotkeys"
-    $menu.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-    $menu.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-    $menu.ShowInTaskbar = $false
-    $menu.TopMost = $true
-    $menu.Width = $script:N8MenuWidth
-    $menu.Height = 366
-    $menu.BackColor = [System.Drawing.Color]::FromArgb(11, 17, 31)
-    $menu.Padding = New-Object System.Windows.Forms.Padding(1)
-    Enable-N8DoubleBuffer $menu
-    Set-N8RoundedRegion $menu 18
-    $menu.SuspendLayout()
-
-    if ($script:N8UseCustomPaint) {
-        $menu.Add_Paint({
-            param($src, $evtArgs)
-            $graphics = $evtArgs.Graphics
-            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-
-            $bounds = New-Object System.Drawing.Rectangle 0, 0, ($src.Width - 1), ($src.Height - 1)
-            $path = New-N8RoundedRectanglePath $bounds 18
-            $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-                $bounds,
-                [System.Drawing.Color]::FromArgb(16, 26, 48),
-                [System.Drawing.Color]::FromArgb(5, 10, 22),
-                [System.Drawing.Drawing2D.LinearGradientMode]::ForwardDiagonal
-            )
-            $graphics.FillPath($brush, $path)
-
-            $glowPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, 52, 139, 255)), 1.6
-            $graphics.DrawPath($glowPen, $path)
-
-            $innerBounds = New-Object System.Drawing.Rectangle 1, 1, ($src.Width - 3), ($src.Height - 3)
-            $innerPath = New-N8RoundedRectanglePath $innerBounds 16
-            $innerPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(72, 115, 144, 190)), 1
-            $graphics.DrawPath($innerPen, $innerPath)
-
-            $innerPen.Dispose()
-            $innerPath.Dispose()
-            $glowPen.Dispose()
-            $brush.Dispose()
-            $path.Dispose()
-        })
-    }
-
-    Set-N8CustomTrayMenuLocation $menu
-
-    $logo = New-N8PictureBox $MenuLogoFile 15 18 36
-    if ($logo) {
-        Set-N8RoundedRegion $logo 10
-        $menu.Controls.Add($logo)
-    }
-
-    $title = New-Object System.Windows.Forms.Label
-    $title.Text = "N8 Hotkeys"
-    $title.Left = if ($logo) { 62 } else { 16 }
-    $title.Top = 15
-    $title.Width = $menu.Width - $title.Left - 14
-    $title.Height = 28
-    $title.ForeColor = [System.Drawing.Color]::White
-    $title.BackColor = [System.Drawing.Color]::Transparent
-    $title.Font = New-Object System.Drawing.Font("Segoe UI", 14, [System.Drawing.FontStyle]::Bold)
-    $menu.Controls.Add($title)
-
-    $statusDot = New-Object System.Windows.Forms.Panel
-    $statusDot.Left = if ($logo) { 64 } else { 18 }
-    $statusDot.Top = 49
-    $statusDot.Width = 8
-    $statusDot.Height = 8
-    $statusDot.BackColor = [System.Drawing.Color]::FromArgb(85, 220, 156)
-    Set-N8RoundedRegion $statusDot 4
-    $menu.Controls.Add($statusDot)
-
-    $status = New-Object System.Windows.Forms.Label
-    $status.Text = "Running"
-    $status.Left = if ($logo) { 78 } else { 32 }
-    $status.Top = 43
-    $status.Width = $menu.Width - $status.Left - 14
-    $status.Height = 20
-    $status.ForeColor = [System.Drawing.Color]::FromArgb(85, 220, 156)
-    $status.BackColor = [System.Drawing.Color]::Transparent
-    $status.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 10.5, [System.Drawing.FontStyle]::Bold)
-    $menu.Controls.Add($status)
-    $script:customTrayStatusDot = $statusDot
-    $script:customTrayStatusLabel = $status
-
-    Add-N8Separator $menu 70
-    New-N8MenuRow -MenuForm $menu -Text "View Hotkey Log" -Top 78 -Action { Open-N8File $LogFile } -IconPath $MenuFileIcon
-    New-N8MenuRow -MenuForm $menu -Text "Open App Folder" -Top 112 -Action { Open-N8Path $ScriptRoot } -IconPath $MenuFolderIcon
-    New-N8MenuRow -MenuForm $menu -Text "Settings" -Top 146 -Action { Show-N8SettingsPanel } -IconPath $MenuSettingsIcon
-    New-N8MenuRow -MenuForm $menu -Text "Status" -Top 180 -Action { Show-N8Status } -IconPath $MenuStatusIcon
-    Add-N8Separator $menu 220
-    New-N8MenuRow -MenuForm $menu -Text "Reload Config" -Top 232 -Action { Reload-N8Settings "custom tray" } -TextColor ([System.Drawing.Color]::FromArgb(72, 166, 255)) -IconPath $MenuReloadIcon
-    New-N8MenuRow -MenuForm $menu -Text "Restart App" -Top 266 -Action { Set-N8CustomTrayStatus "Restarting" ([System.Drawing.Color]::FromArgb(255, 184, 62)); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 350; Restart-N8Hotkeys } -TextColor ([System.Drawing.Color]::FromArgb(255, 184, 62)) -IconPath $MenuRestartIcon -KeepOpen $true
-    Add-N8Separator $menu 306
-    New-N8MenuRow -MenuForm $menu -Text "Exit N8 Hotkeys" -Top 318 -Action { Write-Log "Exit requested from custom tray menu"; $form.Close() } -TextColor ([System.Drawing.Color]::FromArgb(255, 86, 101)) -IconPath $MenuPowerIcon
-
-    $menu.Add_Deactivate({
-        param($src, $evtArgs)
-        Hide-N8CustomTrayMenu
-    })
-    $menu.Add_FormClosed({
-        param($src, $evtArgs)
-        $stack = New-Object System.Collections.Stack
-        foreach ($control in $src.Controls) { $stack.Push($control) }
-        while ($stack.Count -gt 0) {
-            $control = $stack.Pop()
-            if ($control -is [System.Windows.Forms.PictureBox] -and $control.Image) {
-                $control.Image.Dispose()
-                $control.Image = $null
-            }
-            foreach ($child in $control.Controls) {
-                $stack.Push($child)
-            }
-        }
-        $script:customTrayStatusDot = $null
-        $script:customTrayStatusLabel = $null
-    })
-    $menu.ResumeLayout($false)
-    Show-N8FormWhenPaintReady $menu
-}
-
-function Get-N8TrayIcon {
-    try {
-        if (Test-Path $TrayIconFile) {
-            Write-Log "Using custom tray icon: $TrayIconFile"
-            return New-Object System.Drawing.Icon $TrayIconFile
-        }
-    } catch {
-        Write-Log "Failed to load custom tray icon '$TrayIconFile': $($_.Exception.Message)" "ERROR"
-    }
-
-    return [System.Drawing.SystemIcons]::Application
-}
+# ---- WINDOW HELPERS ----
 
 function Focus-WindowHandle {
     param([IntPtr]$WindowHandle)
@@ -1625,27 +542,6 @@ function Open-OrCycleChrome {
         -LaunchPath "chrome" `
         -MinimizeAtEnd $false
 }
-
-function Focus-Battlefield {
-    $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess($BattlefieldProcess))
-
-    if ($windows.Count -eq 0) {
-        Write-Log "BF6 focus requested but process/window was not found"
-        return
-    }
-
-    $foreground = [HotkeyForm]::GetForegroundWindow()
-    foreach ($window in $windows) {
-        if ($window -eq $foreground) {
-            Write-Log "BF6 focus requested but BF6 is already foreground"
-            return
-        }
-    }
-
-    Focus-WindowHandle $windows[0]
-    Write-Log "BF6 focus requested: brought window forward"
-}
-
 function Is-BattlefieldForeground {
     $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess($BattlefieldProcess))
     $foreground = [HotkeyForm]::GetForegroundWindow()
@@ -1655,114 +551,58 @@ function Is-BattlefieldForeground {
     return $false
 }
 
-function Resolve-AudioDevice {
-    param(
-        [ValidateSet("Playback", "Recording")]
-        [string]$Type,
-        [string]$Name
-    )
-
-    $devices = @(Get-AudioDevice -List | Where-Object { $_.Type -eq $Type })
-    $exact = $devices | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
-    if ($exact) { return $exact }
-
-    $partial = $devices | Where-Object { $_.Name -like "*$Name*" } | Select-Object -First 1
-    if ($partial) { return $partial }
-
-    throw "No $Type audio device matched '$Name'. Run Get-AudioDevice -List to update n8hotkeys.ps1."
-}
-
-function Set-DefaultAudioDevice {
-    param($Device)
-
-    $Device | Set-AudioDevice -DefaultOnly | Out-Null
-    $Device | Set-AudioDevice -CommunicationOnly | Out-Null
-}
-
-function Toggle-AudioOutput {
-    if ($AudioOutputDevices.Count -eq 0) { return }
-    if (-not (Import-N8AudioModule)) { return }
-    if (-not $script:audioStateReady) { Initialize-AudioState }
-    $script:audioOutputIndex = ($script:audioOutputIndex + 1) % $AudioOutputDevices.Count
-    $name = $AudioOutputDevices[$script:audioOutputIndex]
-    Write-Log "Audio toggle attempted: output -> $name"
-    try {
-        Set-DefaultAudioDevice (Resolve-AudioDevice -Type "Playback" -Name $name)
-    } catch {
-        Write-Log "Audio output toggle failed for '$name': $($_.Exception.Message)" "ERROR"
-        Write-Warning $_.Exception.Message
+# Ctrl+Alt+R. Window management only: OBS is never launched from here, so a
+# press cannot race N8 Commentary into a second OBS ("already running").
+function Invoke-N8ObsHotkey {
+    if (-not (Get-Process "obs64" -ErrorAction SilentlyContinue)) {
+        Write-Log "Ctrl+Alt+R: OBS is not running; nothing to do"
+        return
+    }
+    $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess("obs64"))
+    if ($windows.Count -gt 0) {
+        $hwnd = $windows[0]
+        if ([HotkeyForm]::GetForegroundWindow() -eq $hwnd) {
+            [HotkeyForm]::ShowWindow($hwnd, 6) | Out-Null  # SW_MINIMIZE: OBS goes to its tray
+        } else {
+            Focus-WindowHandle $hwnd
+        }
+        return
+    }
+    # No visible window: OBS is in its tray; restore it directly.
+    $hiddenWindows = @([HotkeyForm]::GetWindowsForProcessIncludingHidden("obs64"))
+    if ($hiddenWindows.Count -gt 0) {
+        $hwnd = $hiddenWindows[0]
+        [HotkeyForm]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
+        [HotkeyForm]::SetForegroundWindow($hwnd) | Out-Null
     }
 }
 
-
 # ---- HOTKEY HANDLER ----
-$blockedInBF = @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT, $HK_AUDIO_OUT)
-$hotkeyNames = @{
-    $HK_OBS           = "Ctrl+Alt+R"
-    $HK_BF6           = "Ctrl+Alt+A"
-    $HK_CHROME        = "Ctrl+Alt+X"
-    $HK_UBUNTU        = "Ctrl+Alt+Z"
-    $HK_DISCORD       = "Ctrl+Alt+D"
-    $HK_CHATGPT       = "Ctrl+Alt+Q"
-    $HK_AUDIO_OUT     = "Ctrl+Alt+O"
-}
+$hotkeyNames = @{}
+foreach ($binding in $N8HotkeyBindings) { $hotkeyNames[[int]$binding.Id] = $binding.Key }
 
 function Handle-Hotkey {
     param([int]$id)
     $name = if ($hotkeyNames.ContainsKey($id)) { $hotkeyNames[$id] } else { "Unknown hotkey $id" }
     Write-Log "Hotkey pressed: $name"
 
-    $battlefieldForeground = Is-BattlefieldForeground
-
-    if ($battlefieldForeground -and ($id -in $blockedInBF)) {
+    if (Is-BattlefieldForeground) {
         Write-Log "Hotkey blocked because BF6 is foreground: $name"
         return
     }
 
     try {
-        switch ($id) {
-            $HK_OBS    {
-                $obsProc = Get-Process "obs64" -ErrorAction SilentlyContinue
-                if ($obsProc) {
-                    $windows = @([HotkeyForm]::GetTopLevelWindowsForProcess("obs64"))
-                    if ($windows.Count -gt 0) {
-                        $hwnd = $windows[0]
-                        $fg = [HotkeyForm]::GetForegroundWindow()
-                        if ($fg -eq $hwnd) {
-                            [HotkeyForm]::ShowWindow($hwnd, 6) | Out-Null  # SW_MINIMIZE → OBS sends to tray
-                        } else {
-                            Focus-WindowHandle $hwnd
-                        }
-                    } else {
-                        # No visible window - OBS is in the tray; restore directly
-                        $hiddenWins = @([HotkeyForm]::GetWindowsForProcessIncludingHidden("obs64"))
-                        if ($hiddenWins.Count -gt 0) {
-                            $hwnd = $hiddenWins[0]
-                            [HotkeyForm]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
-                            [HotkeyForm]::SetForegroundWindow($hwnd) | Out-Null
-                        }
-                    }
-                } else {
-                    # OBS not running: launch it from its bin\64bit folder
-                    # (OBS must start from there or it errors).
-                    if (Test-Path $OBSExe) {
-                        Start-Process -FilePath $OBSExe -WorkingDirectory $OBSWorkingDir
-                        Write-Log "OBS not running - launched: $OBSExe"
-                    } else {
-                        Write-Log "OBS not running and OBS exe not found at: $OBSExe" "WARN"
-                    }
-                }
-            }
-            $HK_BF6    { Focus-Battlefield }
-            $HK_CHROME { Open-OrCycleChrome }
-            $HK_UBUNTU { Open-OrCycleTerminal }
-            $HK_DISCORD {
+        switch ($name) {
+            "Ctrl+Alt+R" { Invoke-N8ObsHotkey }
+            "Ctrl+Alt+X" { Open-OrCycleChrome }
+            "Ctrl+Alt+Z" { Open-OrCycleTerminal }
+            "Ctrl+Alt+D" {
                 Focus-OrLaunch "Discord" "$env:LOCALAPPDATA\Discord\Update.exe" `
                     -LaunchArgs "--processStart Discord.exe" `
                     -CloseIfFocused $true
             }
-            $HK_CHATGPT       { Start-Process "https://chatgpt.com" }
-            $HK_AUDIO_OUT     { Toggle-AudioOutput }
+            "Ctrl+Alt+Q" { Start-Process "https://chatgpt.com" }
+            "Ctrl+Alt+O" { Toggle-AudioOutput }
         }
     } catch {
         Write-Log "Error handling hotkey '$name': $($_.Exception.Message)" "ERROR"
@@ -1771,9 +611,9 @@ function Handle-Hotkey {
 
 # ---- MEMORY ----
 # A full garbage collection, then the working set trimmed, once startup is
-# done and again 30 s after the last hotkey or settings reload (one trim per
-# burst). The process is idle almost all the time, so this keeps what it
-# holds in RAM small without changing anything it does.
+# done and again 30 s after the last hotkey (one trim per burst). The process
+# is idle almost all the time, so this keeps what it holds in RAM small
+# without changing anything it does.
 function Invoke-N8MemoryTrim {
     param([string]$Reason)
     try {
@@ -1796,56 +636,11 @@ function Request-N8MemoryTrim {
 
 # ---- BUILD FORM ----
 $form = New-Object HotkeyForm
-$form.Text = if ($NoTray) { "N8 Hotkeys Worker" } else { "N8 Hotkeys" }
-
-$trayMenu = $null
-$trayIcon = $null
-
-if ($NoTray) {
-    Write-Log "Hotkeys worker running without tray icon"
-} else {
-    $trayMenu = New-Object System.Windows.Forms.ContextMenuStrip
-
-    $openLogItem = $trayMenu.Items.Add("Open Hotkey Log")
-    $openLogItem.Add_Click({ Open-N8File $LogFile })
-
-    $openSettingsItem = $trayMenu.Items.Add("Settings")
-    $openSettingsItem.Add_Click({ Show-N8SettingsPanel })
-
-    $statusItem = $trayMenu.Items.Add("Status / About")
-    $statusItem.Add_Click({ Show-N8Status })
-
-    $reloadSettingsItem = $trayMenu.Items.Add("Reload Settings")
-    $reloadSettingsItem.Add_Click({ Reload-N8Settings "tray" })
-
-    [void]$trayMenu.Items.Add("-")
-
-    $restartItem = $trayMenu.Items.Add("Restart N8 Hotkeys")
-    $restartItem.Add_Click({ Restart-N8Hotkeys })
-
-    $exitItem = $trayMenu.Items.Add("Exit N8 Hotkeys")
-    $exitItem.Add_Click({
-        Write-Log "Exit requested from tray menu"
-        $form.Close()
-    })
-
-    $trayIcon = New-Object System.Windows.Forms.NotifyIcon
-    $trayIcon.Text = "N8 Hotkeys"
-    $trayIcon.Icon = Get-N8TrayIcon
-    $trayIcon.ContextMenuStrip = $trayMenu
-    $trayIcon.Add_DoubleClick({ Open-N8Path $ScriptRoot })
-    $trayIcon.Add_MouseUp({
-        param($src, $evtArgs)
-        if ($evtArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-            Show-N8CustomTrayMenu
-        }
-    })
-    $trayIcon.Visible = $true
-}
+$form.Text = "N8 Hotkeys Worker"
 
 # Hotkeys are handled when they arrive (HotkeyQueued, on the UI thread), not
-# by a 50 ms polling timer that woke the process 20 times a second. A hotkey
-# pressed while one is being handled waits in the queue for that loop.
+# by a polling timer. A hotkey pressed while one is being handled waits in
+# the queue for that loop.
 $script:drainingHotkeys = $false
 function Invoke-N8HotkeyQueue {
     if ($script:drainingHotkeys) { return }
@@ -1871,44 +666,23 @@ $script:trimTimer.Add_Tick({
     Invoke-N8MemoryTrim "idle"
 })
 
-$settingsPollTimer = New-Object System.Windows.Forms.Timer
-$settingsPollTimer.Interval = 1000
-# Plain .NET file calls: this runs every second, and the Test-Path/Get-Item
-# provider machinery kept the idle process's memory warm for nothing.
-$settingsPollTimer.Add_Tick({
-    if (-not [System.IO.File]::Exists($SettingsFile)) { return }
-    $currentWriteTime = [System.IO.File]::GetLastWriteTimeUtc($SettingsFile)
-    if ($currentWriteTime -ne $script:lastSettingsWriteTime) {
-        $script:lastSettingsWriteTime = $currentWriteTime
-        Reload-N8Settings "settings.json changed"
-        Request-N8MemoryTrim
-    }
-})
-
 $mods = $MOD_CTRL_ALT -bor $MOD_NOREPEAT
-$hotkeyRegistrations = @(
-    @{ Id = $HK_OBS;           Name = "Ctrl+Alt+R"; Vk = $VK_R     },
-    @{ Id = $HK_BF6;           Name = "Ctrl+Alt+A"; Vk = $VK_A     },
-    @{ Id = $HK_CHROME;        Name = "Ctrl+Alt+X"; Vk = $VK_X     },
-    @{ Id = $HK_UBUNTU;        Name = "Ctrl+Alt+Z"; Vk = $VK_Z     },
-    @{ Id = $HK_DISCORD;       Name = "Ctrl+Alt+D"; Vk = $VK_D     },
-    @{ Id = $HK_CHATGPT;       Name = "Ctrl+Alt+Q"; Vk = $VK_Q     },
-    @{ Id = $HK_AUDIO_OUT;     Name = "Ctrl+Alt+O"; Vk = $VK_O     }
-)
 
 function Register-N8Hotkey {
     param(
         [IntPtr]$WindowHandle,
-        [hashtable]$Registration
+        [System.Collections.IDictionary]$Binding
     )
 
-    $ok = [HotkeyForm]::RegisterHotKey($WindowHandle, $Registration.Id, $mods, $Registration.Vk)
+    $ok = [HotkeyForm]::RegisterHotKey($WindowHandle, $Binding.Id, $mods, $Binding.Vk)
     if ($ok) {
-        Write-Log "Hotkey registered: $($Registration.Name)"
+        Set-N8BindingResult -Binding $Binding -Registered $true
+        Write-Log "Hotkey registered: $($Binding.Key)"
     } else {
         $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
         $message = (New-Object ComponentModel.Win32Exception $errorCode).Message
-        Write-Log "Hotkey registration failed: $($Registration.Name) ($($errorCode): $message)" "ERROR"
+        Set-N8BindingResult -Binding $Binding -Registered $false -ErrorCode $errorCode -ErrorMessage $message
+        Write-Log "Hotkey registration failed: $($Binding.Key) ($($errorCode): $message)" "ERROR"
     }
 }
 
@@ -1916,34 +690,36 @@ $form.Add_Shown({
     $hwnd = $form.Handle
     [HotkeyForm]::HideFromAltTab($hwnd)
     $form.Hide()
-    foreach ($registration in $hotkeyRegistrations) {
-        Register-N8Hotkey -WindowHandle $hwnd -Registration $registration
+    foreach ($binding in $N8HotkeyBindings) {
+        Register-N8Hotkey -WindowHandle $hwnd -Binding $binding
     }
+    try {
+        $form.ListenForStop($StopEventName)
+    } catch {
+        Write-Log "Stop event unavailable ($($_.Exception.Message)); N8 Tray will have to force-stop this worker" "WARN"
+    }
+    $script:N8HotkeysStatus.state = "ready"
+    Write-N8HotkeysStatus
     $script:hotkeysListening = $true
     Invoke-N8HotkeyQueue
-    $settingsPollTimer.Start()
     # Startup is done once the message loop runs; trim shortly after.
     Request-N8MemoryTrim -DelayMs 5000
 })
 
 $form.Add_FormClosing({
+    param($formSender, $closingArgs)
     $script:hotkeysListening = $false
-    $settingsPollTimer.Stop()
-    $settingsPollTimer.Dispose()
     $script:trimTimer.Stop()
     $script:trimTimer.Dispose()
-    if (-not $NoTray) { Reset-N8CustomTrayMenu }
     $hwnd = $form.Handle
-    foreach ($id in @($HK_OBS, $HK_CHROME, $HK_UBUNTU, $HK_DISCORD, $HK_CHATGPT,
-                      $HK_AUDIO_OUT, $HK_BF6)) {
-        [HotkeyForm]::UnregisterHotKey($hwnd, $id) | Out-Null
+    foreach ($binding in $N8HotkeyBindings) {
+        [HotkeyForm]::UnregisterHotKey($hwnd, $binding.Id) | Out-Null
     }
-    if ($trayIcon) {
-        $trayIcon.Visible = $false
-        $trayIcon.Dispose()
-    }
-    if ($trayMenu) { $trayMenu.Dispose() }
-    Write-Log "Hotkeys exited"
+    $reason = if ($form.StopRequested) { "stop requested" } else { "closed: $($closingArgs.CloseReason)" }
+    $script:N8HotkeysStatus.state = "stopped"
+    $script:N8HotkeysStatus.stopReason = if ($form.StopRequested) { "stop-requested" } else { "closed" }
+    Write-N8HotkeysStatus
+    Write-Log "Hotkeys exited ($reason)"
 })
 
 [System.Windows.Forms.Application]::Run($form)
