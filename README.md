@@ -193,7 +193,8 @@ The log rotates at about 1 MB and keeps up to 5 backups.
 
 ## Git Notes
 
-This folder is part of the [n8tray](https://github.com/n8watkins/n8tray) repo (it was the separate `n8watkins/n8hotkeys` repo until 2026-11-02).
+This folder is part of the [n8tray-modules](https://github.com/n8watkins/n8tray-modules) repo, named `n8tray` until 2026-11-09.
+It was the separate `n8watkins/n8hotkeys` repo until 2026-11-02.
 Commit scripts, docs, icons, `modular.json`, and `config\settings.example.json`.
 
 Do not commit local machine state:
