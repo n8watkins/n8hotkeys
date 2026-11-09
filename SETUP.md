@@ -1,6 +1,6 @@
 ﻿# N8 Hotkeys Setup
 
-Version: 1.7.0
+Version: 1.7.1
 Last updated: 2026-05-26 12:33:32 -07:00
 
 ## Run
@@ -36,13 +36,7 @@ Hotkeys reloads `config\settings.json` for compatibility. Tray UI settings and l
 
 ## Recording Markers
 
-Recording marker hotkeys now belong to N8 Clips:
-
-```text
-C:\Users\natha\scripts\n8tray\n8clips
-```
-
-N8 Hotkeys no longer registers `Ctrl+Alt+M` or `Ctrl+Alt+,`.
+N8 Hotkeys does not register `Ctrl+Alt+M` or `Ctrl+Alt+,`; the recording markers belonged to the retired N8 Clips.
 
 Saving `config\settings.json` reloads settings automatically.
 Replacing `config\n8hotkeys.ico` needs the Hotkeys listener to restart.

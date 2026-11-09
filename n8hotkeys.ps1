@@ -1,7 +1,7 @@
 ﻿# ======================================================
 # N8 Hotkeys
-# Version: 1.7.0
-# Last Updated: 2026-11-06
+# Version: 1.7.1
+# Last Updated: 2026-11-09
 #
 # PURPOSE
 #   Background Windows hotkey utility for stream/game workflow.
@@ -19,7 +19,6 @@
 #                 Close focused Discord window to tray when possible.
 #   Ctrl+Alt+Q  = Open ChatGPT                             [blocked if BF6 is foreground]
 #   Ctrl+Alt+O  = Toggle audio output device               [blocked if BF6 is foreground]
-#   Recording marker hotkeys now belong to N8 Clips.
 #
 # IMPORTANT PATHS
 #   Scripts folder:      C:\Users\natha\scripts
@@ -34,9 +33,6 @@
 # LOG LOCATION
 #   C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
 #
-# RECORDING MARKERS
-#   Recording marker hotkeys and marker writes now belong to N8 Clips.
-#
 # TRAY ICON LOCATION
 #   C:\Users\natha\scripts\n8tray\n8hotkeys\config\n8hotkeys.ico
 #   If n8hotkeys.ico is missing, the script falls back to a default app icon.
@@ -45,6 +41,12 @@
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1"
 #
 # VERSION NOTES
+#   v1.7.1 - 2026-11-09
+#            The status window no longer says recording markers belong to N8
+#            Clips (retired; it is no longer in the repository).
+#   v1.7.0 - 2026-11-06
+#            Version bump only, with N8 Commentary 0.5.0: no code changed.
+#            N8 Hotkeys never registered F8; N8 Commentary owns F7 and F8.
 #   v1.6.0 - 2026-11-02
 #            Memory: no longer loads PresentationCore (WPF, unused) or scans
 #            every module folder for AudioDeviceCmdlets at startup; the module
@@ -164,7 +166,7 @@ $AudioOutputDevices = @(
 
 # ---- PATHS ----
 $ScriptRoot  = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.7.0"
+$N8HotkeysVersion = "1.7.1"
 $ScriptsRoot = Split-Path -Parent $ScriptRoot
 $ConfigRoot  = Join-Path $ScriptRoot "config"
 $IconRoot    = Join-Path $ConfigRoot "icons"
@@ -804,7 +806,6 @@ Config: $ConfigRoot
 BF6 detection mode:
 Mode: foreground-window detection
 App/system hotkeys: blocked while BF6 is foreground
-Recording marker hotkeys: owned by N8 Clips
 
 Settings load:
 Last loaded: $lastLoaded
@@ -818,8 +819,6 @@ Text size: $script:N8MenuTextSize
 Show images: $script:N8ShowImages
 Custom paint: $script:N8UseCustomPaint
 
-Recording markers:
-Owned by N8 Clips
 "@
 
     $body = New-Object System.Windows.Forms.Label

@@ -1,7 +1,7 @@
 ﻿# N8 Hotkeys
 
-Version: 1.7.0
-Last updated: 2026-05-26 12:33:32 -07:00
+Version: 1.7.1
+Last updated: 2026-11-09
 
 Global hotkey listener for N8's setup. Runs silently in the background - no AutoHotkey required.
 
@@ -9,7 +9,8 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 
 | Version | Updated | Notes |
 |---|---:|---|
-| 1.7.0 | 2026-11-06 | Commentary now owns F8 independently; stopping Hotkeys no longer disables Commentary. |
+| 1.7.1 | 2026-11-09 | The status window no longer says recording markers belong to N8 Clips, which is retired and gone from the repository. |
+| 1.7.0 | 2026-11-06 | Version bump only, with N8 Commentary 0.5.0; no code changed. N8 Hotkeys never registered F8: N8 Commentary owns F7 and F8. |
 | 1.6.0 | 2026-11-02 | Memory: no WPF assembly, AudioDeviceCmdlets loaded on the first Ctrl+Alt+O, hotkeys handled on arrival instead of a 50 ms poll, and the working set trimmed when idle (private bytes about 95 to 87 MB, working set about 115 to 9-19 MB). Fixed Ctrl+Alt+R restoring OBS from the tray. |
 | 1.5.4 | 2026-05-26 12:33:32 -07:00 | Moved recording marker hotkey ownership to N8 Clips. |
 | 1.5.3 | 2026-05-26 00:18:00 -07:00 | Added Git hygiene for Hotkeys as an independent module repo. |
@@ -64,15 +65,11 @@ Global hotkey listener for N8's setup. Runs silently in the background - no Auto
 | Ctrl+Alt+Q | Open ChatGPT | Yes, if BF6 is foreground |
 | Ctrl+Alt+O | Toggle audio output (Realtek speakers / HyperX headset) | Yes, if BF6 is foreground |
 | Ctrl+Alt+P | Toggle mic input (LifeCam / HyperX headset) | Yes, if BF6 is foreground |
-| Ctrl+Alt+M | Drop normal recording marker | Owned by N8 Clips |
-| Ctrl+Alt+, | Drop big recording marker | Owned by N8 Clips |
 
 ## Battlefield Blocking
 
 When `bf6.exe` is the foreground window, app/system hotkeys are blocked.
 If BF6 is minimized, closed, or visible in the background but not focused, app/system hotkeys are allowed.
-
-Recording marker hotkeys moved to N8 Clips. They only work when BF6 is the foreground window.
 
 ## Terminal Cycle
 
@@ -205,19 +202,8 @@ Do not commit local machine state:
 
 ## Recording Markers
 
-Recording marker hotkeys now belong to N8 Clips:
-
-```text
-C:\Users\natha\scripts\n8tray\n8clips
-```
-
-N8 Clips writes marker entries to:
-
-```text
-C:\Users\natha\Videos\Battlefield 6 Recordings\streaming\_Incoming\markers_current.csv
-```
-
-N8 Hotkeys no longer registers `Ctrl+Alt+M` or `Ctrl+Alt+,`.
+N8 Hotkeys does not register `Ctrl+Alt+M` or `Ctrl+Alt+,`.
+The recording markers moved to N8 Clips in 1.5.4; N8 Clips is retired, and its code is in the repository's history.
 
 ## Audio Devices
 
