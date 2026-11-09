@@ -1,12 +1,5 @@
-# N8 Hotkeys Audio Archive
+# Old marker sounds
 
-Version: 1.5.4
-Last updated: 2026-05-26 12:33:32 -07:00
-
-N8 Hotkeys no longer uses this folder for recording marker sounds.
-
-Recording marker hotkeys and marker feedback now belong to N8 Clips:
-
-```text
-C:\Users\natha\scripts\n8tray\n8clips
-```
+Nothing reads this folder.
+N8 Hotkeys stopped playing recording marker sounds in 1.5.4, when the markers moved to N8 Clips, and N8 Clips has since been removed (its code is in the repository's history).
+Marker sounds left here from that time are ignored by Git and can be deleted.
