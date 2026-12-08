@@ -41,6 +41,9 @@ Describe "App icons" {
     It "the committed icons and SVG sources match the generator" {
         $python = Get-Command python3, python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $python) { Set-ItResult -Skipped -Because 'Python is not installed'; return }
+        # The Microsoft Store's python.exe shortcut exists but exits 9009 until Python is installed.
+        $null = & $python.Source --version 2>&1
+        if ($LASTEXITCODE -ne 0) { Set-ItResult -Skipped -Because 'Python is not usable here'; return }
         $output = & $python.Source (Join-Path $RepoRoot 'tools\icons\build-app-icons.py') --check
         $LASTEXITCODE | Should -Be 0 -Because ($output -join ' ')
     }

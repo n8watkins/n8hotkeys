@@ -1,0 +1,102 @@
+name: CI
+
+# Runs on GitHub's Windows runners only (the helper is Windows-only and the
+# probe registers real hotkeys, which must never happen on a personal PC).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Traybay conformance kit (traybay-contract, traybay-fake-module): the
+  # first tag that carries contract 3. Bump it together with the manifest.
+  TRAYBAY_KIT_TAG: v0.8.0
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No old product name outside the migration line
+        shell: bash
+        run: node tools/check-names.cjs
+
+      - name: Credential-pattern guard
+        shell: bash
+        run: node tools/check-secrets.cjs
+
+      - name: Parse every PowerShell script
+        shell: powershell
+        run: |
+          $failed = $false
+          Get-ChildItem -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '\\(target|node_modules)\\' } | ForEach-Object {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            if ($errors) { $failed = $true; $errors | ForEach-Object { Write-Output "$($_.Extent.File):$($_.Extent.StartLineNumber): $($_.Message)" } }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Lint PowerShell (PSScriptAnalyzer)
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+          $findings = Invoke-ScriptAnalyzer -Path . -Recurse -Settings tools/PSScriptAnalyzerSettings.psd1
+          $findings | Format-Table -AutoSize | Out-String -Width 200
+          if ($findings) { exit 1 }
+
+      - name: Rust toolchain
+        run: rustup component add rustfmt clippy
+
+      - name: cargo fmt --check
+        working-directory: helper
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        working-directory: helper
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        working-directory: helper
+        run: cargo test --locked
+
+      - name: cargo build --release
+        working-directory: helper
+        run: cargo build --release --locked
+
+      - name: Pester tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 5.5.0
+          $result = Invoke-Pester -Path tests -Output Detailed -PassThru
+          if ($result.FailedCount -gt 0 -or $result.Result -ne 'Passed') { exit 1 }
+
+      - name: Cache the Traybay conformance kit
+        id: kit-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/traybay-contract.exe
+            ~/.cargo/bin/traybay-fake-module.exe
+          key: traybay-kit-${{ runner.os }}-${{ env.TRAYBAY_KIT_TAG }}
+
+      - name: Install the Traybay conformance kit
+        if: steps.kit-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/n8watkins/traybay --tag ${{ env.TRAYBAY_KIT_TAG }} traybay-conformance
+
+      - name: Probe the helper against the contract 3 test tray
+        shell: powershell
+        run: |
+          Get-Command traybay-contract | Select-Object -ExpandProperty Source
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\probe-hotkeys-helper.ps1 -Exe helper\target\release\n8hotkeys.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }

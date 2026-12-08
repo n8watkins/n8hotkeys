@@ -1,17 +1,17 @@
 # Contract conformance and behavior checks for the N8 Hotkeys native helper:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\probe-hotkeys-helper.ps1 -Exe <built n8hotkeys.exe> [-Contract <n8tray-contract.exe>] [-Instance <name>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\probe-hotkeys-helper.ps1 -Exe <built n8hotkeys.exe> [-Contract <traybay-contract.exe>] [-Instance <name>]
 #
 # Installs the helper and its manifest into a scratch copy of n8hotkeys\
-# (install-helper.ps1 -Exe, with N8TRAY_MODULES_DIR in the scratch folder),
-# checks the manifest with `n8tray-contract check`, runs the helper against
-# the conformance kit's test tray in a scratch runtime folder (N8TRAY_RUN_DIR)
-# and runs `n8tray-contract probe`. Then it checks the lease hid the icon,
+# (install-helper.ps1 -Exe, with TRAYBAY_MODULES_DIR in the scratch folder),
+# checks the manifest with `traybay-contract check`, runs the helper against
+# the conformance kit's test tray in a scratch runtime folder (TRAYBAY_RUN_DIR)
+# and runs `traybay-contract probe`. Then it checks the lease hid the icon,
 # reports the helper's memory, and stops it with --stop.
 #
 # Without -Instance the helper registers the real hotkeys (CI). With
 # -Instance (a computer where N8 Hotkeys already runs) it uses its own mutex
 # and stop event, and every hotkey must report "Another app already uses ...".
-param([Parameter(Mandatory)][string]$Exe, [string]$Contract = 'n8tray-contract', [string]$Instance = '')
+param([Parameter(Mandatory)][string]$Exe, [string]$Contract = 'traybay-contract', [string]$Instance = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
@@ -31,8 +31,8 @@ $null = New-Item -ItemType Directory -Force -Path (Join-Path $app 'config'), (Jo
 foreach ($file in @('install-helper.ps1', 'README.md', 'config\n8hotkeys.ico', 'helper\Cargo.toml')) {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination (Join-Path $app $file)
 }
-$env:N8TRAY_RUN_DIR = $runDir
-$env:N8TRAY_MODULES_DIR = $modules
+$env:TRAYBAY_RUN_DIR = $runDir
+$env:TRAYBAY_MODULES_DIR = $modules
 $env:N8HOTKEYS_INSTANCE = $Instance
 $statusPath = Join-Path $runDir 'n8hotkeys.status.json'
 $logPath = Join-Path $app 'logs\n8hotkeys.log'
@@ -41,7 +41,7 @@ $failures = New-Object System.Collections.Generic.List[string]
 $hostTray = $null; $process = $null
 
 try {
-    Write-Output '== install-helper.ps1 -Exe installs the helper and the manifest; n8tray-contract check'
+    Write-Output '== install-helper.ps1 -Exe installs the helper and the manifest; traybay-contract check'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app 'install-helper.ps1') -Exe ([IO.Path]::GetFullPath($Exe))
     if ($LASTEXITCODE -ne 0) { throw 'install-helper.ps1 failed' }
     $manifest = Join-Path $modules 'n8hotkeys.json'
@@ -72,7 +72,7 @@ try {
         if ($status.state -ne $expected) { $failures.Add("state: $($status.state), expected $expected (audio output $($audio.state))") }
     }
 
-    Write-Output '== n8tray-contract probe'
+    Write-Output '== traybay-contract probe'
     & $Contract probe $manifest --run-dir $runDir
     if ($LASTEXITCODE -ne 0) { $failures.Add('probe: a check failed') }
     $log = Get-Content -Raw -LiteralPath $logPath

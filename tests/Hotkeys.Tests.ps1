@@ -148,15 +148,15 @@ Describe "n8hotkeys status file" {
         Write-N8HotkeysStatus
 
         $status = Read-N8TestStatus
-        $status.contract | Should -Be 2
+        $status.contract | Should -Be 3
         $status.id | Should -Be "n8hotkeys"
         $status.version | Should -Be "9.9.9"
         $status.pid | Should -Be $PID
         $status.state | Should -Be "degraded"
         $status.summary | Should -Be "Ctrl+Alt+O not registered"
-        $hotkeys = @($status.components | Where-Object { $_.kind -eq "hotkey" })
+        $hotkeys = @($status.components | Where-Object { $_.id -like "ctrl-alt-*" })
         @($hotkeys | ForEach-Object { $_.name }) | Should -Be @("Ctrl+Alt+R", "Ctrl+Alt+X", "Ctrl+Alt+Z", "Ctrl+Alt+D", "Ctrl+Alt+Q", "Ctrl+Alt+O")
-        @($hotkeys | Where-Object { $_.state -eq "registered" }).Count | Should -Be 5
+        @($hotkeys | Where-Object { $_.state -eq "ready" }).Count | Should -Be 5
         $failed = @($hotkeys | Where-Object { $_.state -eq "failed" })
         $failed.Count | Should -Be 1
         $failed[0].id | Should -Be "ctrl-alt-o"
@@ -177,8 +177,32 @@ Describe "n8hotkeys status file" {
         $script:N8HotkeysStatus.stopReason = "stop-requested"
         Write-N8HotkeysStatus
         $status = Read-N8TestStatus
-        $status.state | Should -Be "stopped"
-        $status.stopReason | Should -Be "stop-requested"
+        # Contract 3 apps never report "stopped" (a host concludes it): the last write says busy.
+        $status.state | Should -Be "busy"
+        $status.summary | Should -Be "Stopping"
+        $status.detail | Should -Be "Stopped: stop-requested"
+    }
+    It "is a valid contract 3 status document: contract states, only the schema's fields, one resources process" {
+        Reset-N8TestStatus
+        foreach ($binding in $N8HotkeyBindings) { Set-N8BindingResult -Binding $binding -Registered $true }
+        Set-N8AudioState "missing" "AudioDeviceCmdlets is not installed"
+        $script:N8HotkeysStatus.state = "ready"
+        Write-N8HotkeysStatus
+        $status = Read-N8TestStatus
+        @($status.PSObject.Properties.Name | Sort-Object) | Should -Be @("components", "contract", "id", "pid", "pidStartedAt", "resources", "state", "summary", "updatedAt", "version")
+        $status.state | Should -BeIn @("ready", "idle", "starting", "degraded", "busy", "failed")
+        $allowed = @("ready", "idle", "starting", "degraded", "busy", "stopped", "failed", "not-installed", "needs-setup", "unsupported")
+        foreach ($component in $status.components) {
+            @($component.PSObject.Properties.Name | Where-Object { $_ -notin @("id", "name", "state", "detail") }).Count | Should -Be 0
+            $component.state | Should -BeIn $allowed
+            $component.name.Length | Should -BeLessOrEqual 40
+        }
+        $status.pidStartedAt | Should -Match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$'
+        $status.resources.intervalSeconds | Should -BeIn (1..60)
+        @($status.resources.processes).Count | Should -Be 1
+        $status.resources.processes[0].pid | Should -Be $PID
+        $status.resources.processes[0].role | Should -Be "main"
+        $status.resources.processes[0].rssMb | Should -BeGreaterThan 0
     }
     It "is written as UTF-8 without a BOM" {
         Reset-N8TestStatus
@@ -255,7 +279,7 @@ Describe "n8hotkeys audio module" {
         Should -Invoke Get-AudioDevice -Times 0
         Get-Content -Raw -LiteralPath $LogFile | Should -Match '\[ERROR\] Ctrl\+Alt\+O cannot switch audio: AudioDeviceCmdlets is not installed'
         $audio = @((Read-N8TestStatus).components | Where-Object { $_.id -eq "audio-module" })[0]
-        $audio.state | Should -Be "missing"
+        $audio.state | Should -Be "needs-setup"
         $audio.detail | Should -Match 'Install-Module AudioDeviceCmdlets -Scope CurrentUser'
     }
 

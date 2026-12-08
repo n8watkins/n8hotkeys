@@ -1,7 +1,7 @@
 //! N8 Hotkeys 2: global hotkeys for N8's setup in a small native helper that
-//! follows the N8 Tray contract v2 as a file-status app.
+//! follows the Traybay contract 3 as a file-status app.
 //!
-//!   n8hotkeys.exe              run (the tray icon shows unless N8 Tray hosts it)
+//!   n8hotkeys.exe              run (the tray icon shows unless Traybay hosts it)
 //!   n8hotkeys.exe --no-tray    run without the icon (also -NoTray)
 //!   n8hotkeys.exe --stop       ask the running N8 Hotkeys to stop; exit 0 once it has
 //!   n8hotkeys.exe --version
@@ -390,7 +390,7 @@ impl App {
         components.push(json!({ "id": "audio-output", "name": "Audio output", "state": self.audio.0, "detail": clip(&self.audio.1, 300) }));
         let me = contract::process_facts(unsafe { GetCurrentProcessId() });
         let mut document = json!({
-            "contract": 2,
+            "contract": 3,
             "id": ID,
             "version": VERSION,
             "updatedAt": log::timestamp(log::now_ms()),
@@ -418,7 +418,7 @@ impl App {
             self.last_state = state;
         }
         if !contract::write_atomic(&self.status_path, &document.to_string()) {
-            log::warn("Could not write the N8 Tray status file");
+            log::warn("Could not write the Traybay status file");
         }
     }
 
@@ -648,7 +648,7 @@ fn run(dir: &Path, no_tray: bool) -> i32 {
             }
             Err(e) => {
                 log::warn(&format!(
-                    "Stop event unavailable ({e}); N8 Tray will have to force-stop this worker"
+                    "Stop event unavailable ({e}); Traybay will have to force-stop this worker"
                 ));
                 HANDLE::default()
             }

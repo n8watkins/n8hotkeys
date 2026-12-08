@@ -1,28 +1,28 @@
 ﻿# N8 Hotkeys
 
-Version: 1.8.0
-Last updated: 2026-11-09
+Version: 1.9.0 (PowerShell worker), 2.1.0 (native helper)
+Last updated: 2026-12-07
 
-Global hotkey worker for N8's setup.
-It runs hidden in the background, started, watched and stopped by N8 Tray; no AutoHotkey required.
+Global hotkey app for N8's setup, for Windows 10 and 11.
+It runs hidden in the background, started, hosted and stopped by [Traybay](https://github.com/n8watkins/traybay); no AutoHotkey required.
+It lives in its own repository and can be cloned anywhere: its manifest records the folder it was installed from.
 
-## Native helper (2.0.0, opt-in)
+## Native helper (2.1.0, what Traybay runs)
 
-`helper\` is N8 Hotkeys rebuilt as a small native program (Rust): the same six hotkeys and behavior, about 2 MB of private memory instead of about 81 MB for the PowerShell worker.
-It follows the N8 Tray contract v2 as a file-status app, so any N8 Tray (and the coming one) finds, shows and stops it.
-The PowerShell worker stays the default until you switch.
+`helper\` is N8 Hotkeys as a small native program (Rust): the same six hotkeys and behavior, about 2 MB of private memory instead of about 81 MB for the PowerShell worker.
+It follows the [Traybay contract 3](https://github.com/n8watkins/traybay/blob/main/spec/contract-v3.md) as a file-status app (only contract 3: it does not read or write contract 2), so Traybay finds, shows, hosts and stops it.
+The PowerShell worker is a fallback you start by hand with `start-n8hotkeys.bat`.
 
-- **Install:** `.\install-helper.ps1` in this folder builds it with Rust (`cargo`, MSVC toolchain; build files go to `%LOCALAPPDATA%\N8Tray\build\n8hotkeys`), copies it to `bin\n8hotkeys.exe` and writes N8 Tray's manifest (`%LOCALAPPDATA%\N8Tray\modules\n8hotkeys.json`).
+- **Install:** `.\install-helper.ps1` in this folder builds it with Rust (`cargo`, MSVC toolchain; build files go to `%LOCALAPPDATA%\N8Hotkeys\build`), copies it to `bin\n8hotkeys.exe` and writes Traybay's manifest (`%LOCALAPPDATA%\Traybay\modules\n8hotkeys.json`, or the folder in `TRAYBAY_MODULES_DIR`).
   `-Exe <path>` installs a helper built elsewhere; `-Uninstall` removes both.
-- **Switch:** in N8 Tray's `config\settings.json` add `"hotkeys": { "helper": "native" }`, then restart N8 Tray (or stop N8 Hotkeys from the tray and start it again).
-  Switch back with `"powershell"` (or by removing the entry).
-  With `native` but no installed helper, N8 Tray runs the worker and says so in its log.
-- **Status:** `%LOCALAPPDATA%\N8Tray\run\n8hotkeys.status.json` every 5 s: each hotkey `ready` or `failed` with the reason ("Another app already uses Ctrl+Alt+O"), the audio output line (the current device and the one Ctrl+Alt+O switches to), and its memory and CPU.
+  Installing also deletes this app's own old contract 2 manifest from the old modules folder, if it is there (migration code, removed in the first release after Traybay R2).
+- **Status:** `n8hotkeys.status.json` in Traybay's runtime folder (`%LOCALAPPDATA%\Traybay\run`, or `TRAYBAY_RUN_DIR`) every 5 s: each hotkey `ready` or `failed` with the reason ("Another app already uses Ctrl+Alt+O"), the audio output line (the current device and the one Ctrl+Alt+O switches to), and its memory and CPU.
 - **Audio:** Ctrl+Alt+O reads the current device on every press and switches through Windows' own audio policy interface (the one AudioDeviceCmdlets wraps), so it needs no PowerShell module. The devices are `DEVICES` in `helper\src\audio.rs`.
 - **Apps it opens** (Chrome, Windows Terminal, Discord, ChatGPT) are started by Explorer, as from the Start menu, so they never count as N8 Hotkeys' memory.
-- **Stop:** `bin\n8hotkeys.exe --stop`, or N8 Tray's Stop: the same named event as the worker (`Local\N8Hotkeys_StopRequest`); the log ends with `Hotkeys exited (stop requested)`. It shares the worker's single-instance mutex and log file, so only one of them runs.
-- **Tray icon:** its own small icon (Open log, Quit) only while no N8 Tray hosts it; N8 Tray 0.29.0 and later list it in the host lease, so it shows no icon there. `--no-tray` never shows it.
-- **Checks:** `tools\probe-hotkeys-helper.ps1` (CI, Windows) runs the conformance kit's `check` and `probe`, the lease, and `--stop`.
+- **Stop:** `bin\n8hotkeys.exe --stop`, or Traybay's Stop: the same named event as the worker (`Local\N8Hotkeys_StopRequest`); the log ends with `Hotkeys exited (stop requested)`. It shares the worker's single-instance mutex and log file, so only one of them runs.
+- **Tray icon:** its own small icon (Open log, Quit) only while Traybay does not host it; while the lease in the runtime folder lists `n8hotkeys`, it shows no icon. `--no-tray` never shows it.
+- **Checks:** CI (`.github\workflows\ci.yml`, a Windows runner) builds the helper, runs the Pester tests, installs the Traybay conformance kit and runs `tools\probe-hotkeys-helper.ps1`, which runs the kit's `check` and `probe`, the lease, and `--stop`.
+  `tools\check-names.cjs` fails the build when the old product name comes back.
 
 ## Bindings
 
@@ -69,7 +69,7 @@ A partial name matches too.
 To see the exact names, run `Get-AudioDevice -List`.
 
 It needs the `AudioDeviceCmdlets` PowerShell module, which N8 Hotkeys never installs by itself.
-If the module is missing, Ctrl+Alt+O logs an error, the status file says so and N8 Tray shows "Running, audio switching unavailable".
+If the module is missing, Ctrl+Alt+O logs an error, the status file says so and the worker reports itself as needing setup.
 Install it yourself:
 
 ```powershell
@@ -82,32 +82,29 @@ The module is imported on the first Ctrl+Alt+O, not at startup; a later press tr
 
 `logs\status.json` is written when the worker starts, when its state changes and when it stops.
 It lists each hotkey as `registered` or `failed` with the reason (for example "Another app already uses Ctrl+Alt+O" for Windows error 1409), and the audio module as `available`, `ready`, `missing` or `failed`.
-Its shape follows the tray contract v2 status document (`contract`, `id`, `version`, `pid`, `state`, `summary`, `components`).
-N8 Tray uses it only while its `pid` is the running worker, and shows a failed hotkey or a missing module instead of plain "Running".
+It is a Traybay contract 3 status document (`contract`, `id`, `version`, `updatedAt`, `pid`, `pidStartedAt`, `state`, `summary`, `components`, `resources`) with contract states (`ready`, `failed`, `needs-setup` and so on).
+The worker has no timer, so the file and its `resources` snapshot are as old as the last change: it is not a live file-status app.
+That is what the native helper is for, and why Traybay's manifest runs the helper.
 
 ## Start And Stop
 
-N8 Tray starts the worker with:
+Start the worker by hand with `start-n8hotkeys.bat`, or from any folder:
 
 ```powershell
-powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
+powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "<this folder>\n8hotkeys.ps1" -NoTray
 ```
 
-`start-n8hotkeys.bat` runs the same command.
-`-NoTray` is kept because N8 Tray finds the worker by it; the worker has no tray icon of its own either way.
-A `Local\N8Hotkeys_SingleInstance` mutex keeps a second copy from starting.
+`-NoTray` is kept so a host can find the worker by it; the worker has no tray icon of its own either way.
+A `Local\N8Hotkeys_SingleInstance` mutex keeps a second copy from starting, and it is the same mutex the native helper uses, so only one of them runs.
 
-To stop it, N8 Tray sets the named event `Local\N8Hotkeys_StopRequest`.
-The worker unregisters its hotkeys, writes `"state": "stopped"` and logs `Hotkeys exited (stop requested)`.
-A worker that has not exited after 5 seconds (or an older one without the event) is force-stopped, and N8 Tray logs that.
-So a log that ends without an "exited" line means a crash; N8 Tray then restarts the worker, up to 3 times with a growing delay.
-
-`modular.json` describes the module for N8 Tray: entry script, launch arguments, log, status file and monitor hints.
+To stop it, set the named event `Local\N8Hotkeys_StopRequest` (`bin\n8hotkeys.exe --stop` does).
+The worker unregisters its hotkeys, writes `"state": "busy"` with the summary "Stopping" (a contract 3 app never reports `stopped`; Traybay concludes that) and logs `Hotkeys exited (stop requested)`.
+So a log that ends without an "exited" line means a crash.
 
 ## Logging
 
 ```text
-C:\Users\natha\scripts\n8tray\n8hotkeys\logs\n8hotkeys.log
+<this folder>\logs\n8hotkeys.log
 ```
 
 One line per event: start, each registration, each press, errors and the exit with its reason.
@@ -122,10 +119,21 @@ Going much lower means leaving PowerShell: the approved rebuild is a small Rust 
 
 ## Git Notes
 
-This folder is part of the [n8tray-modules](https://github.com/n8watkins/n8tray-modules) repo, named `n8tray` until 2026-11-09.
-It was the separate `n8watkins/n8hotkeys` repo until 2026-11-02.
-`logs\` is local machine state and is not committed.
+This is a repository of its own, with the history of the folder it was extracted from.
+`logs\`, `bin\` and `helper\target\` are local machine state and are not committed.
 There is no settings file: everything is in the scripts.
+
+## Development
+
+```powershell
+cd helper
+cargo fmt --check; cargo clippy --locked -- -D warnings; cargo test --locked; cargo build --release --locked
+cd ..
+Invoke-Pester tests
+node tools/check-names.cjs
+```
+
+The probe (`tools\probe-hotkeys-helper.ps1 -Exe <built n8hotkeys.exe>`) registers the real hotkeys, so run it on a CI runner or pass `-Instance <name>` on a computer where N8 Hotkeys already runs.
 
 ## Recording Markers
 
@@ -141,7 +149,8 @@ The recording markers moved to N8 Clips in 1.5.4; N8 Clips is retired, and its c
 
 | Version | Updated | Notes |
 |---|---:|---|
-| 1.8.0 | 2026-11-09 | Ctrl+Alt+O reads the current output device on every press, so a device changed elsewhere no longer makes a press do nothing. AudioDeviceCmdlets is never installed at runtime; a missing module is logged and shown in N8 Tray. `logs\status.json` lists each hotkey as registered or failed, and N8 Tray shows a failed one instead of plain "Running". Stops gracefully on N8 Tray's named stop event, so the log tells a stop from a crash. Ctrl+Alt+R no longer launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the unused `settings.json` with its one-second poll, and the legacy standalone tray UI with its 10.9 MB of icons (the script went from 1,949 to about 1,050 lines, library included). |
+| 1.9.0 (helper 2.1.0) | 2026-12-07 | Moves to the Traybay contract 3 and its names: runtime folder `%LOCALAPPDATA%\Traybay\run` (`TRAYBAY_RUN_DIR`), manifest in `%LOCALAPPDATA%\Traybay\modules` (`TRAYBAY_MODULES_DIR`), contract 3 status and manifest. The installer removes this app's old contract 2 manifest. The helper's build output moves to `%LOCALAPPDATA%\N8Hotkeys\build`. The worker's `logs\status.json` is now a valid contract 3 status document. The app no longer assumes a fixed install folder: it can be installed anywhere. Removed `modular.json`, which Traybay does not read. |
+| 1.8.0 | 2026-11-09 | Ctrl+Alt+O reads the current output device on every press, so a device changed elsewhere no longer makes a press do nothing. AudioDeviceCmdlets is never installed at runtime; a missing module is logged and shown in the tray. `logs\status.json` lists each hotkey as registered or failed, and the tray shows a failed one instead of plain "Running". Stops gracefully on a named stop event, so the log tells a stop from a crash. Ctrl+Alt+R no longer launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the unused `settings.json` with its one-second poll, and the legacy standalone tray UI with its 10.9 MB of icons (the script went from 1,949 to about 1,050 lines, library included). |
 | 1.7.1 | 2026-11-09 | The status window no longer says recording markers belong to N8 Clips, which is retired and gone from the repository. |
 | 1.7.0 | 2026-11-06 | Version bump only, with N8 Commentary 0.5.0; no code changed. N8 Hotkeys never registered F8: N8 Commentary owns F7 and F8. |
 | 1.6.0 | 2026-11-02 | Memory: no WPF assembly, AudioDeviceCmdlets loaded on the first Ctrl+Alt+O, hotkeys handled on arrival instead of a 50 ms poll, and the working set trimmed when idle (private bytes about 95 to 87 MB, working set about 115 to 9-19 MB). Fixed Ctrl+Alt+R restoring OBS from the tray. |

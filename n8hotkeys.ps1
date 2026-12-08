@@ -1,11 +1,12 @@
 # ======================================================
 # N8 Hotkeys
-# Version: 1.8.0
-# Last Updated: 2026-11-09
+# Version: 1.9.0
+# Last Updated: 2026-12-07
 #
 # PURPOSE
 #   Background Windows hotkey worker. Runs as a hidden WinForms listener that
-#   N8 Tray starts, monitors and stops. It has no tray icon or menu of its own.
+#   you start by hand (start-n8hotkeys.bat); Traybay runs the native helper instead.
+#   It has no tray icon or menu of its own.
 # ======================================================
 #
 # HOTKEYS (all do nothing while BF6 is the foreground window)
@@ -23,23 +24,29 @@
 #   lib\N8Hotkeys.Core.ps1  bindings, audio devices, log and status file
 #   logs\n8hotkeys.log      one line per event, rotated at 1 MB, 5 backups
 #   logs\status.json        each hotkey as registered or failed, the audio
-#                           module's state; read by N8 Tray
+#                           module's state, as a Traybay contract 3 status document
 #
 # STOP
-#   N8 Tray signals the named event Local\N8Hotkeys_StopRequest; the worker
+#   Traybay (or the helper's --stop) signals the named event Local\N8Hotkeys_StopRequest; the worker
 #   unregisters its hotkeys, logs "Hotkeys exited (stop requested)" and exits.
 #
 # MANUAL RUN COMMAND
-#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\natha\scripts\n8tray\n8hotkeys\n8hotkeys.ps1" -NoTray
+#   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "<this folder>\n8hotkeys.ps1" -NoTray
 #
 # VERSION NOTES
+#   v1.9.0 - 2026-12-07
+#            Moves to the Traybay contract 3: logs\status.json is now a
+#            contract 3 status document (contract states, no extra fields,
+#            a resources snapshot), and N8 Hotkeys no longer assumes it
+#            at a fixed install folder. The worker is not hosted by
+#            Traybay; the native helper is.
 #   v1.8.0 - 2026-11-09
 #            Ctrl+Alt+O reads the current output device on every press, so a
 #            device changed elsewhere no longer makes a press do nothing.
 #            AudioDeviceCmdlets is never installed at runtime: a missing
 #            module is logged and shown in the status file. Writes
 #            logs\status.json with each hotkey registered or failed. Stops
-#            gracefully on N8 Tray's named stop event. Ctrl+Alt+R no longer
+#            gracefully on the named stop event. Ctrl+Alt+R no longer
 #            launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the
 #            unused settings.json and its one-second poll, and the legacy
 #            standalone tray UI with its icons; -NoTray is still accepted.
@@ -156,14 +163,14 @@
 # ======================================================
 
 param(
-    # Kept for compatibility: N8 Tray and start-n8hotkeys.bat pass it, and the
-    # tray finds the worker by it. The worker never shows a tray icon.
+    # Kept for compatibility: start-n8hotkeys.bat passes it and a host can
+    # find the worker by it. The worker never shows a tray icon.
     [switch]$NoTray
 )
 
 # ---- PATHS ----
 $ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$N8HotkeysVersion = "1.8.0"
+$N8HotkeysVersion = "1.9.0"
 $LogDir = Join-Path $ScriptRoot "logs"
 $LogFile = Join-Path $LogDir "n8hotkeys.log"
 $StatusFile = Join-Path $LogDir "status.json"
@@ -251,7 +258,7 @@ public class HotkeyForm : Form {
     // the queue right away instead of polling it.
     public event EventHandler HotkeyQueued;
 
-    // Set when N8 Tray asked for a graceful stop through the named event.
+    // Set when a host asked for a graceful stop through the named event.
     public volatile bool StopRequested;
     private EventWaitHandle stopEvent;
     private RegisteredWaitHandle stopWait;
@@ -696,7 +703,7 @@ $form.Add_Shown({
     try {
         $form.ListenForStop($StopEventName)
     } catch {
-        Write-Log "Stop event unavailable ($($_.Exception.Message)); N8 Tray will have to force-stop this worker" "WARN"
+        Write-Log "Stop event unavailable ($($_.Exception.Message)); Traybay will have to force-stop this worker" "WARN"
     }
     $script:N8HotkeysStatus.state = "ready"
     Write-N8HotkeysStatus
@@ -716,7 +723,7 @@ $form.Add_FormClosing({
         [HotkeyForm]::UnregisterHotKey($hwnd, $binding.Id) | Out-Null
     }
     $reason = if ($form.StopRequested) { "stop requested" } else { "closed: $($closingArgs.CloseReason)" }
-    $script:N8HotkeysStatus.state = "stopped"
+    $script:N8HotkeysStatus.state = "stopped" # the document reports it as busy, "Stopping" (spec 6)
     $script:N8HotkeysStatus.stopReason = if ($form.StopRequested) { "stop-requested" } else { "closed" }
     Write-N8HotkeysStatus
     Write-Log "Hotkeys exited ($reason)"
