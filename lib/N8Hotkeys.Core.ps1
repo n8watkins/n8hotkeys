@@ -75,9 +75,11 @@ function Write-Log {
 # Status file
 #   logs\status.json, written atomically whenever something changes: each
 #   binding as registered or failed (with the reason), and whether the audio
-#   module is there. N8 Tray reads it to show a dead key instead of a plain
-#   "Running". The shape follows the tray contract v2 status document
-#   (contract, id, version, pid, state, summary, components).
+#   module is there, as a Traybay contract 3 status document (spec section 4):
+#   contract states, components with only id, name, state and detail, and a
+#   resources snapshot of the worker's process. The worker has no timer, so the
+#   snapshot is as old as the last change; the native helper is the app Traybay
+#   hosts and keeps fresh.
 # ======================================================
 $script:N8HotkeysStatus = [ordered]@{
     state = "starting"
@@ -121,7 +123,10 @@ function Get-N8HotkeysStatusDocument {
     param(
         [int]$ProcessId = $PID,
         [datetime]$ProcessStartedAt = [datetime]::MinValue,
-        [datetime]$Now = (Get-Date)
+        [datetime]$Now = (Get-Date),
+        [int]$ParentProcessId = 0,
+        [double]$WorkingSetMb = 0,
+        [double]$PrivateMb = 0
     )
 
     $status = $script:N8HotkeysStatus
@@ -132,23 +137,23 @@ function Get-N8HotkeysStatusDocument {
         $state = if ($entry) { $entry.state } else { "pending" }
         $detail = if ($entry) { $entry.detail } else { "" }
         if ($state -eq "failed") { $failed += $binding.Key }
-        [void]$components.Add([ordered]@{
+        $component = [ordered]@{
             id = ($binding.Key.ToLowerInvariant() -replace '\+', '-')
             name = $binding.Key
-            kind = "hotkey"
-            action = $binding.Action
-            state = $state
-            detail = $detail
-        })
+            state = switch ($state) { "registered" { "ready" } "failed" { "failed" } default { "starting" } }
+        }
+        $text = if ($detail) { $detail } else { $binding.Action }
+        if ($text) { $component.detail = $text }
+        [void]$components.Add($component)
     }
-    [void]$components.Add([ordered]@{
+    $audioComponent = [ordered]@{
         id = "audio-module"
         name = $AudioModuleName
-        kind = "dependency"
-        action = "Needed by Ctrl+Alt+O"
-        state = $status.audio.state
-        detail = $status.audio.detail
-    })
+        state = switch ($status.audio.state) { "ready" { "ready" } "available" { "idle" } "missing" { "needs-setup" } "failed" { "failed" } default { "starting" } }
+    }
+    $audioText = if ($status.audio.detail) { [string]$status.audio.detail } else { "Needed by Ctrl+Alt+O" }
+    $audioComponent.detail = if ($audioText.Length -gt 300) { $audioText.Substring(0, 300) } else { $audioText }
+    [void]$components.Add($audioComponent)
 
     $registered = @($status.bindings.Values | Where-Object { $_.state -eq "registered" }).Count
     $audioBad = $status.audio.state -in @("missing", "failed")
@@ -170,18 +175,34 @@ function Get-N8HotkeysStatusDocument {
         }
     }
 
+    $stamp = "yyyy-MM-ddTHH:mm:ss.fffZ"
+    $startedAt = if ($ProcessStartedAt -ne [datetime]::MinValue) { $ProcessStartedAt } else { $Now }
     $document = [ordered]@{
-        contract = 2
+        contract = 3
         id = "n8hotkeys"
         version = $N8HotkeysVersion
-        updatedAt = $Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+        updatedAt = $Now.ToUniversalTime().ToString($stamp)
         pid = $ProcessId
-        pidStartedAt = if ($ProcessStartedAt -ne [datetime]::MinValue) { $ProcessStartedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ") } else { $null }
+        pidStartedAt = $startedAt.ToUniversalTime().ToString($stamp)
         state = $state
         summary = $summary
         components = @($components)
+        resources = [ordered]@{
+            sampledAt = $Now.ToUniversalTime().ToString($stamp)
+            intervalSeconds = 60
+            processes = @([ordered]@{
+                pid = $ProcessId
+                startedAt = $startedAt.ToUniversalTime().ToString($stamp)
+                parentPid = $ParentProcessId
+                role = "main"
+                component = $null
+                rssMb = [math]::Round($WorkingSetMb, 1)
+                privateMb = [math]::Round($PrivateMb, 1)
+                cpuPercent = $null
+            })
+        }
     }
-    if ($status.stopReason) { $document.stopReason = $status.stopReason }
+    if ($status.stopReason) { $document.detail = "Stopped: $($status.stopReason)" }
     return $document
 }
 
@@ -190,8 +211,15 @@ function Get-N8HotkeysStatusDocument {
 function Write-N8HotkeysStatus {
     try {
         $startedAt = [datetime]::MinValue
-        try { $startedAt = [System.Diagnostics.Process]::GetCurrentProcess().StartTime } catch { $startedAt = [datetime]::MinValue }
-        $json = (Get-N8HotkeysStatusDocument -ProcessStartedAt $startedAt) | ConvertTo-Json -Depth 6
+        $workingSet = 0.0
+        $privateMb = 0.0
+        try {
+            $self = [System.Diagnostics.Process]::GetCurrentProcess()
+            $startedAt = $self.StartTime
+            $workingSet = $self.WorkingSet64 / 1MB
+            $privateMb = $self.PrivateMemorySize64 / 1MB
+        } catch { $startedAt = [datetime]::MinValue }
+        $json = (Get-N8HotkeysStatusDocument -ProcessStartedAt $startedAt -WorkingSetMb $workingSet -PrivateMb $privateMb) | ConvertTo-Json -Depth 8
         $encoding = New-Object System.Text.UTF8Encoding $false
         $temp = "$StatusFile.tmp"
         [System.IO.File]::WriteAllText($temp, $json + [Environment]::NewLine, $encoding)

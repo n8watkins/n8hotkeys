@@ -1,4 +1,4 @@
-//! N8 Tray contract v2 (spec/contract-v2.md in github.com/n8watkins/n8tray):
+//! Traybay contract 3 (spec/contract-v3.md in github.com/n8watkins/traybay):
 //! the runtime folder, atomic status writes, the resources of this process
 //! tree and the host lease.
 
@@ -46,15 +46,15 @@ fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
-/// `N8TRAY_RUN_DIR`, else `%LOCALAPPDATA%\N8Tray\run`.
+/// `TRAYBAY_RUN_DIR`, else `%LOCALAPPDATA%\Traybay\run` (spec section 2).
 pub fn run_directory() -> PathBuf {
-    if let Some(dir) = std::env::var_os("N8TRAY_RUN_DIR").filter(|v| !v.is_empty()) {
+    if let Some(dir) = std::env::var_os("TRAYBAY_RUN_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
     }
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    local.join("N8Tray").join("run")
+    local.join("Traybay").join("run")
 }
 
 fn current_user_sid() -> Option<String> {
@@ -114,7 +114,7 @@ pub fn ensure_run_directory(path: &Path) {
     if created.is_none() && !path.is_dir() {
         if let Err(e) = fs::create_dir_all(path) {
             log::warn(&format!(
-                "Could not create N8 Tray's runtime folder {}: {e}",
+                "Could not create Traybay's runtime folder {}: {e}",
                 path.display()
             ));
         }
