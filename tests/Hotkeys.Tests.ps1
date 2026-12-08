@@ -177,7 +177,9 @@ Describe "n8hotkeys status file" {
         $script:N8HotkeysStatus.stopReason = "stop-requested"
         Write-N8HotkeysStatus
         $status = Read-N8TestStatus
-        $status.state | Should -Be "stopped"
+        # Contract 3 apps never report "stopped" (a host concludes it): the last write says busy.
+        $status.state | Should -Be "busy"
+        $status.summary | Should -Be "Stopping"
         $status.detail | Should -Be "Stopped: stop-requested"
     }
     It "is a valid contract 3 status document: contract states, only the schema's fields, one resources process" {
@@ -188,8 +190,8 @@ Describe "n8hotkeys status file" {
         Write-N8HotkeysStatus
         $status = Read-N8TestStatus
         @($status.PSObject.Properties.Name | Sort-Object) | Should -Be @("components", "contract", "id", "pid", "pidStartedAt", "resources", "state", "summary", "updatedAt", "version")
+        $status.state | Should -BeIn @("ready", "idle", "starting", "degraded", "busy", "failed")
         $allowed = @("ready", "idle", "starting", "degraded", "busy", "stopped", "failed", "not-installed", "needs-setup", "unsupported")
-        $status.state | Should -BeIn $allowed
         foreach ($component in $status.components) {
             @($component.PSObject.Properties.Name | Where-Object { $_ -notin @("id", "name", "state", "detail") }).Count | Should -Be 0
             $component.state | Should -BeIn $allowed

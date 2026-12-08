@@ -98,7 +98,7 @@ powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "<this folder>\n8ho
 A `Local\N8Hotkeys_SingleInstance` mutex keeps a second copy from starting, and it is the same mutex the native helper uses, so only one of them runs.
 
 To stop it, set the named event `Local\N8Hotkeys_StopRequest` (`bin\n8hotkeys.exe --stop` does).
-The worker unregisters its hotkeys, writes `"state": "stopped"` and logs `Hotkeys exited (stop requested)`.
+The worker unregisters its hotkeys, writes `"state": "busy"` with the summary "Stopping" (a contract 3 app never reports `stopped`; Traybay concludes that) and logs `Hotkeys exited (stop requested)`.
 So a log that ends without an "exited" line means a crash.
 
 ## Logging

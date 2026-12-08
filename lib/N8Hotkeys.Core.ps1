@@ -158,11 +158,14 @@ function Get-N8HotkeysStatusDocument {
     $registered = @($status.bindings.Values | Where-Object { $_.state -eq "registered" }).Count
     $audioBad = $status.audio.state -in @("missing", "failed")
     $state = $status.state
+    # An app reports ready, idle, starting, degraded, busy or failed (spec 6);
+    # "stopped" is what a host concludes. The last write on exit says "busy".
+    if ($state -eq "stopped") { $state = "busy" }
     if ($state -eq "ready" -and ($failed.Count -gt 0 -or $audioBad)) { $state = "degraded" }
 
     $summary = switch ($state) {
         "starting" { "Registering hotkeys" }
-        "stopped" { "Stopped" }
+        "busy" { "Stopping" }
         default {
             $parts = @()
             if ($failed.Count -gt 0) {

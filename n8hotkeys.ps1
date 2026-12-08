@@ -723,7 +723,7 @@ $form.Add_FormClosing({
         [HotkeyForm]::UnregisterHotKey($hwnd, $binding.Id) | Out-Null
     }
     $reason = if ($form.StopRequested) { "stop requested" } else { "closed: $($closingArgs.CloseReason)" }
-    $script:N8HotkeysStatus.state = "stopped"
+    $script:N8HotkeysStatus.state = "stopped" # the document reports it as busy, "Stopping" (spec 6)
     $script:N8HotkeysStatus.stopReason = if ($form.StopRequested) { "stop-requested" } else { "closed" }
     Write-N8HotkeysStatus
     Write-Log "Hotkeys exited ($reason)"
