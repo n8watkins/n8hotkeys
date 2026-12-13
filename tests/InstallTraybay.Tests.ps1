@@ -1,4 +1,4 @@
-# install-helper.ps1's use of Traybay (Traybay D63): a running helper hosted
+# install-helper.ps1's use of Traybay (Traybay D68): a running helper hosted
 # by Traybay 0.10 or later is stopped through `traybay --stop-app` and started
 # again with `--start-app`; anything else keeps the behavior from before (the
 # install stops and says to run --stop). The functions are read from the

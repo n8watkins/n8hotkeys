@@ -32,7 +32,7 @@ function Test-HelperRunning {
     return @(Get-Process -Name n8hotkeys -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path) -eq $target }).Count -gt 0
 }
 
-# The first Traybay with `--stop-app` and `--start-app` (Traybay D63). An older
+# The first Traybay with `--stop-app` and `--start-app` (Traybay D68). An older
 # one would take the switch for a plain start and open its window.
 $TraybayStopAppVersion = [version]'0.10.0'
 
@@ -51,7 +51,7 @@ function Find-Traybay {
 }
 
 # Runs traybay.exe with a request for N8 Hotkeys and waits for its answer.
-# Exit codes (Traybay D63): 0 done, 1 failed, 4 Traybay not running (nothing
+# Exit codes (Traybay D68): 0 done, 1 failed, 4 Traybay not running (nothing
 # changed), others no answer.
 function Invoke-Traybay([string]$Traybay, [string]$Switch) {
     $errors = [IO.Path]::GetTempFileName()
