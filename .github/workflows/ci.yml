@@ -73,6 +73,12 @@ jobs:
         working-directory: helper
         run: cargo build --release --locked
 
+      - name: Check the helper's icon and version details
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-helper-resources.ps1 -Exe helper\target\release\n8hotkeys.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Pester tests (Windows PowerShell 5.1)
         shell: powershell
         run: |

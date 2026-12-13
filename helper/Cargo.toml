@@ -1,6 +1,6 @@
 [package]
 name = "n8hotkeys"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "N8 Hotkeys: global hotkeys for N8's setup, as a small Traybay contract 3 app"
 publish = false
@@ -36,6 +36,9 @@ features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ]
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0.12"
 
 [profile.release]
 opt-level = "s"

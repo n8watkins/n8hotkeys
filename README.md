@@ -1,13 +1,13 @@
 ﻿# N8 Hotkeys
 
-Version: 1.9.0 (PowerShell worker), 2.1.0 (native helper)
-Last updated: 2026-12-07
+Version: 1.9.0 (PowerShell worker), 2.1.1 (native helper)
+Last updated: 2026-12-12
 
 Global hotkey app for N8's setup, for Windows 10 and 11.
 It runs hidden in the background, started, hosted and stopped by [Traybay](https://github.com/n8watkins/traybay); no AutoHotkey required.
 It lives in its own repository and can be cloned anywhere: its manifest records the folder it was installed from.
 
-## Native helper (2.1.0, what Traybay runs)
+## Native helper (2.1.1, what Traybay runs)
 
 `helper\` is N8 Hotkeys as a small native program (Rust): the same six hotkeys and behavior, about 2 MB of private memory instead of about 81 MB for the PowerShell worker.
 It follows the [Traybay contract 3](https://github.com/n8watkins/traybay/blob/main/spec/contract-v3.md) as a file-status app (only contract 3: it does not read or write contract 2), so Traybay finds, shows, hosts and stops it.
@@ -21,7 +21,7 @@ The PowerShell worker is a fallback you start by hand with `start-n8hotkeys.bat`
 - **Apps it opens** (Chrome, Windows Terminal, Discord, ChatGPT) are started by Explorer, as from the Start menu, so they never count as N8 Hotkeys' memory.
 - **Stop:** `bin\n8hotkeys.exe --stop`, or Traybay's Stop: the same named event as the worker (`Local\N8Hotkeys_StopRequest`); the log ends with `Hotkeys exited (stop requested)`. It shares the worker's single-instance mutex and log file, so only one of them runs.
 - **Tray icon:** its own small icon (Open log, Quit) only while Traybay does not host it; while the lease in the runtime folder lists `n8hotkeys`, it shows no icon. `--no-tray` never shows it.
-- **Checks:** CI (`.github\workflows\ci.yml`, a Windows runner) builds the helper, runs the Pester tests, installs the Traybay conformance kit and runs `tools\probe-hotkeys-helper.ps1`, which runs the kit's `check` and `probe`, the lease, and `--stop`.
+- **Checks:** CI (`.github\workflows\ci.yml`, a Windows runner) builds the helper, checks that its exe carries the icon and the "N8 Hotkeys" version details (`tools\check-helper-resources.ps1`), runs the Pester tests, installs the Traybay conformance kit and runs `tools\probe-hotkeys-helper.ps1`, which runs the kit's `check` and `probe`, the lease, and `--stop`.
   `tools\check-names.cjs` fails the build when the old product name comes back.
 
 ## Bindings
@@ -149,6 +149,7 @@ The recording markers moved to N8 Clips in 1.5.4; N8 Clips is retired, and its c
 
 | Version | Updated | Notes |
 |---|---:|---|
+| helper 2.1.1 | 2026-12-12 | The helper's exe now carries the keyboard icon and the version details (product "N8 Hotkeys", company n8builds.dev), so Task Manager shows "N8 Hotkeys" with its icon under Traybay instead of the file name and the generic program icon. Embedded by `helper\build.rs` from `config\n8hotkeys.ico` (about 47 KB larger); the manifest asks for no elevation. CI checks both with `tools\check-helper-resources.ps1`. Reinstall with `.\install-helper.ps1` to get it. The worker is unchanged. |
 | 1.9.0 (helper 2.1.0) | 2026-12-07 | Moves to the Traybay contract 3 and its names: runtime folder `%LOCALAPPDATA%\Traybay\run` (`TRAYBAY_RUN_DIR`), manifest in `%LOCALAPPDATA%\Traybay\modules` (`TRAYBAY_MODULES_DIR`), contract 3 status and manifest. The installer removes this app's old contract 2 manifest. The helper's build output moves to `%LOCALAPPDATA%\N8Hotkeys\build`. The worker's `logs\status.json` is now a valid contract 3 status document. The app no longer assumes a fixed install folder: it can be installed anywhere. Removed `modular.json`, which Traybay does not read. |
 | 1.8.0 | 2026-11-09 | Ctrl+Alt+O reads the current output device on every press, so a device changed elsewhere no longer makes a press do nothing. AudioDeviceCmdlets is never installed at runtime; a missing module is logged and shown in the tray. `logs\status.json` lists each hotkey as registered or failed, and the tray shows a failed one instead of plain "Running". Stops gracefully on a named stop event, so the log tells a stop from a crash. Ctrl+Alt+R no longer launches OBS, as documented. Removed Ctrl+Alt+A (focus BF6), the unused `settings.json` with its one-second poll, and the legacy standalone tray UI with its 10.9 MB of icons (the script went from 1,949 to about 1,050 lines, library included). |
 | 1.7.1 | 2026-11-09 | The status window no longer says recording markers belong to N8 Clips, which is retired and gone from the repository. |

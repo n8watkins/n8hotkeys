@@ -1,7 +1,7 @@
 ﻿# N8 Hotkeys Setup
 
-Version: 1.9.0 (PowerShell worker), 2.1.0 (native helper)
-Last updated: 2026-12-07
+Version: 1.9.0 (PowerShell worker), 2.1.1 (native helper)
+Last updated: 2026-12-12
 
 In the paths below, `<folder>` is wherever you cloned this repository.
 Nothing needs it in a particular place: the installer writes the folder it runs from into Traybay's manifest.
