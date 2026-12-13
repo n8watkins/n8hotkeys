@@ -404,6 +404,13 @@ impl App {
         if let Some(detail) = detail {
             document["detail"] = json!(clip(&detail, 300));
         }
+        // Every stop is on purpose (its own --stop, Quit, the end of the
+        // session): the last status says so, so Traybay records a stop, not a
+        // crash to restart (Traybay contract 3, section 5.5). A crash never
+        // gets here.
+        if self.stopping {
+            document["exiting"] = json!(true);
+        }
         document
     }
 

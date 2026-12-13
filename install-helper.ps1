@@ -8,6 +8,12 @@
 #   .\install-helper.ps1 -ManifestOnly   write the manifest only
 #   .\install-helper.ps1 -Uninstall      remove bin\n8hotkeys.exe and the manifest (when it points here)
 #
+# A running helper is not replaced. When Traybay 0.10 or later is installed
+# and running, it is asked to stop the helper (traybay --stop-app n8hotkeys,
+# which returns once it has stopped and keeps Traybay from starting the old
+# program again) and to start it after the install (--start-app). Otherwise,
+# as before, stop it first with bin\n8hotkeys.exe --stop.
+#
 # The build uses Rust's stable toolchain with the MSVC target and keeps its
 # files in %LOCALAPPDATA%\N8Hotkeys\build, not in this checkout.
 # The manifest goes to %LOCALAPPDATA%\Traybay\modules\n8hotkeys.json, or the
@@ -26,6 +32,52 @@ function Test-HelperRunning {
     return @(Get-Process -Name n8hotkeys -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path) -eq $target }).Count -gt 0
 }
 
+# The first Traybay with `--stop-app` and `--start-app` (Traybay D68). An older
+# one would take the switch for a plain start and open its window.
+$TraybayStopAppVersion = [version]'0.10.0'
+
+# The installed traybay.exe when it is new enough to stop and start an app on
+# request, else $null. Read from its uninstall entry, as Traybay itself does.
+function Find-Traybay {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Traybay'
+    $location = (Get-ItemProperty -LiteralPath $key -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
+    if (-not $location) { return $null }
+    $exe = Join-Path ([string]$location).Trim().Trim('"') 'traybay.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $null }
+    $version = $null
+    if (-not [version]::TryParse((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion, [ref]$version)) { return $null }
+    if ($version -lt $TraybayStopAppVersion) { return $null }
+    return $exe
+}
+
+# Runs traybay.exe with a request for N8 Hotkeys and waits for its answer.
+# Exit codes (Traybay D68): 0 done, 1 failed, 4 Traybay not running (nothing
+# changed), others no answer.
+function Invoke-Traybay([string]$Traybay, [string]$Switch) {
+    $errors = [IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $Traybay -ArgumentList $Switch, 'n8hotkeys' -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $errors
+        return [pscustomobject]@{ Code = $process.ExitCode; Message = ([string](Get-Content -Raw -LiteralPath $errors)).Trim() }
+    } finally {
+        Remove-Item -LiteralPath $errors -ErrorAction SilentlyContinue
+    }
+}
+
+# Asks a running Traybay that hosts the helper to stop it, so Traybay does
+# not start the old program again while its file is replaced, and keeps it
+# stopped until it is started again. $true when Traybay stopped it; $false
+# when there is no such Traybay or it is not running, and the helper is left
+# to the check that follows.
+function Stop-HelperThroughTraybay([string]$Traybay) {
+    if (-not $Traybay) { return $false }
+    $result = Invoke-Traybay $Traybay '--stop-app'
+    switch ($result.Code) {
+        0 { return $true }
+        4 { return $false }
+        default { throw "Traybay could not stop N8 Hotkeys ($($result.Message)); stop it first (bin\n8hotkeys.exe --stop), then install again." }
+    }
+}
+
 # Migration, the only place the old product name may stay (checked by tools\check-names.cjs):
 # the contract 2 manifest lives in the old modules folder; it goes when this app
 # first installs here, and this block is removed in the first N8 Hotkeys release after Traybay R2.
@@ -40,6 +92,7 @@ function Remove-OldManifest {
 }
 
 if ($Uninstall) {
+    if ((Test-HelperRunning) -and (Stop-HelperThroughTraybay (Find-Traybay))) { Write-Output 'Traybay stopped N8 Hotkeys.' }
     if (Test-HelperRunning) { throw 'The helper is running; stop it first (bin\n8hotkeys.exe --stop).' }
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target; Write-Output "Removed $target." }
     if (Test-Path -LiteralPath $manifestPath) {
@@ -60,6 +113,13 @@ if (-not $ManifestOnly) {
         $Exe = Join-Path $build 'release\n8hotkeys.exe'
     }
     if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "No helper at $Exe." }
+    $traybay = $null
+    $stoppedByTraybay = $false
+    if (Test-HelperRunning) {
+        $traybay = Find-Traybay
+        $stoppedByTraybay = Stop-HelperThroughTraybay $traybay
+        if ($stoppedByTraybay) { Write-Output 'Traybay stopped N8 Hotkeys for the install.' }
+    }
     if (Test-HelperRunning) { throw 'The helper is running; stop it first (bin\n8hotkeys.exe --stop), then install again.' }
     $null = New-Item -ItemType Directory -Force -Path $bin
     Copy-Item -LiteralPath $Exe -Destination $target -Force
@@ -94,3 +154,12 @@ $temporary = $manifestPath + '.tmp'
 Move-Item -LiteralPath $temporary -Destination $manifestPath -Force
 Write-Output "Traybay manifest written: $manifestPath"
 Remove-OldManifest
+
+# Traybay stopped it for the install: start it again. (A new version also
+# starts by itself when Traybay reads the new manifest; then this finds it
+# already running.)
+if ($stoppedByTraybay) {
+    $result = Invoke-Traybay $traybay '--start-app'
+    if ($result.Code -eq 0) { Write-Output 'Traybay started N8 Hotkeys again.' }
+    else { Write-Warning "Traybay did not start N8 Hotkeys again ($($result.Message)); start it from Traybay." }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "n8hotkeys"
-version = "2.1.1"
+version = "2.1.2"
 edition = "2021"
 description = "N8 Hotkeys: global hotkeys for N8's setup, as a small Traybay contract 3 app"
 publish = false
