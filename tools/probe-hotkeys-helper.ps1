@@ -87,6 +87,12 @@ try {
     if (-not $process.WaitForExit(3000)) { $failures.Add('stop: the helper still runs after --stop') }
     $log = Get-Content -Raw -LiteralPath $logPath
     if ($log -notmatch 'Hotkeys exited \(stop requested\)') { $failures.Add('stop: the log does not say it stopped on request') }
+    # Its last status says it exits on purpose, so Traybay does not restart it
+    # (Traybay contract 3, section 5.5).
+    $last = Get-Content -Raw -LiteralPath $statusPath | ConvertFrom-Json
+    if ($last.exiting -ne $true) { $failures.Add('stop: the last status does not say exiting: true') }
+    if ($last.pid -ne $process.Id) { $failures.Add("stop: the last status names pid $($last.pid), not $($process.Id)") }
+    if ($last.state -ne 'busy') { $failures.Add("stop: the last status is $($last.state), not busy") }
     $again = Start-Process -FilePath $helper -ArgumentList '--stop' -Wait -PassThru
     if ($again.ExitCode -ne 0) { $failures.Add('stop: --stop on a stopped helper is not a success') }
 } finally {
